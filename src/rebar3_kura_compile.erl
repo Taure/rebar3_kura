@@ -18,7 +18,7 @@
 ]).
 
 -ifdef(TEST).
--export([derive_description/1, next_version/2]).
+-export([derive_description/1, next_version/2, generate_migration/5]).
 -endif.
 
 -include_lib("kura/include/kura.hrl").
@@ -251,32 +251,41 @@ generate_migration(MigDir, UpOps, DownOps, Extensions, FmtOpts) ->
 next_version(MigDir) ->
     next_version(MigDir, calendar:universal_time()).
 
-%% The current UTC time, unless a migration in the directory is already at or
-%% past it: then one second after the latest, so a new migration sorts,
-%% replays and runs after every one before it.
+%% kura_migrator orders migrations by the integer their 14 digits spell, date
+%% or not, so that is the order a new one has to come last in.
 -spec next_version(file:filename(), calendar:datetime()) -> string().
 next_version(MigDir, Now) ->
-    Secs = calendar:datetime_to_gregorian_seconds(Now),
-    Versions = [V || F <- find_migration_files(MigDir), V <- version_seconds(F)],
-    Latest = lists:max([Secs - 1 | Versions]),
-    {{Y, Mo, D}, {H, Mi, S}} = calendar:gregorian_seconds_to_datetime(max(Secs, Latest + 1)),
-    lists:flatten(io_lib:format("~4..0B~2..0B~2..0B~2..0B~2..0B~2..0B", [Y, Mo, D, H, Mi, S])).
+    Current = version_integer(Now),
+    Versions = [V || F <- find_migration_files(MigDir), V <- file_version(F)],
+    Next =
+        case lists:max([0 | Versions]) of
+            Latest when Latest < Current -> Current;
+            Latest -> successor(Latest)
+        end,
+    lists:flatten(io_lib:format("~14..0B", [Next])).
 
--spec version_seconds(file:filename()) -> [non_neg_integer()].
-version_seconds(File) ->
+-spec file_version(file:filename()) -> [non_neg_integer()].
+file_version(File) ->
     case re:run(filename:basename(File), ~"^m([0-9]{14})_", [{capture, all_but_first, list}]) of
-        {match, [Digits]} ->
-            [Y, Mo, D, H, Mi, S] = [
-                list_to_integer(lists:sublist(Digits, From, Len))
-             || {From, Len} <- [{1, 4}, {5, 2}, {7, 2}, {9, 2}, {11, 2}, {13, 2}]
-            ],
-            case calendar:valid_date(Y, Mo, D) andalso H < 24 andalso Mi < 60 andalso S < 60 of
-                true -> [calendar:datetime_to_gregorian_seconds({{Y, Mo, D}, {H, Mi, S}})];
-                false -> []
-            end;
-        nomatch ->
-            []
+        {match, [Digits]} -> [list_to_integer(Digits)];
+        nomatch -> []
     end.
+
+-spec successor(non_neg_integer()) -> non_neg_integer().
+successor(Version) ->
+    Y = Version div 10000000000,
+    [Mo, D, H, Mi, S] = [Version div Unit rem 100 || Unit <- [100000000, 1000000, 10000, 100, 1]],
+    case calendar:valid_date(Y, Mo, D) andalso H < 24 andalso Mi < 60 andalso S < 60 of
+        true ->
+            Secs = calendar:datetime_to_gregorian_seconds({{Y, Mo, D}, {H, Mi, S}}) + 1,
+            version_integer(calendar:gregorian_seconds_to_datetime(Secs));
+        false ->
+            Version + 1
+    end.
+
+-spec version_integer(calendar:datetime()) -> non_neg_integer().
+version_integer({{Y, Mo, D}, {H, Mi, S}}) ->
+    ((((Y * 100 + Mo) * 100 + D) * 100 + H) * 100 + Mi) * 100 + S.
 
 derive_description(Ops) ->
     case described(Ops) of
