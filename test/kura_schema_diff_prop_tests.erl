@@ -181,13 +181,13 @@ prop_build_db_state_idempotent() ->
         {Table, Cols},
         {table_name(), unique_columns()},
         begin
-            meck:new(prop_mig, [non_strict]),
-            meck:expect(prop_mig, up, fun() ->
+            stunt:new(prop_mig, [non_strict]),
+            stunt:expect(prop_mig, up, fun() ->
                 [{create_table, Table, Cols}]
             end),
             S1 = kura_schema_diff:build_db_state([prop_mig]),
             S2 = kura_schema_diff:build_db_state([prop_mig]),
-            meck:unload(prop_mig),
+            stunt:unload(prop_mig),
             S1 =:= S2
         end
     ).

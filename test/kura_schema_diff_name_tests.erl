@@ -9,7 +9,7 @@
 %%====================================================================
 
 names_test_() ->
-    {foreach, fun() -> ok end, fun(_) -> meck:unload() end, [
+    {foreach, fun() -> ok end, fun(_) -> stunt:unload() end, [
         fun column_name_is_never_made_an_atom/0,
         fun multi_word_column_is_written_as_a_quoted_atom/0,
         fun generated_source_replays_to_no_diff/0,
@@ -31,8 +31,8 @@ column_name_is_never_made_an_atom() ->
         #kura_field{name = id, type = id, primary_key = true},
         #kura_field{name = author_id, type = integer, column = Name}
     ]),
-    meck:expect(name_posts, indexes, fun() -> [{[Name], #{unique => true}}] end),
-    meck:expect(name_posts, associations, fun() ->
+    stunt:expect(name_posts, indexes, fun() -> [{[Name], #{unique => true}}] end),
+    stunt:expect(name_posts, associations, fun() ->
         [
             #kura_assoc{
                 name = author, type = belongs_to, schema = name_users, foreign_key = author_id
@@ -43,13 +43,13 @@ column_name_is_never_made_an_atom() ->
     {Up, Down} = kura_schema_diff:diff(#{}, Desired),
     Replayed = replayed([Up]),
     ?assertEqual({[], []}, kura_schema_diff:diff(Replayed, Desired)),
-    meck:expect(name_posts, fields, fun() ->
+    stunt:expect(name_posts, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = author_id, type = string, column = Name, nullable = false}
         ]
     end),
-    meck:expect(name_posts, associations, fun() -> [] end),
+    stunt:expect(name_posts, associations, fun() -> [] end),
     Changed = kura_schema_diff:build_desired_state([name_users, name_posts]),
     {ChangedUp, ChangedDown} = kura_schema_diff:diff(Replayed, Changed),
     ?assertMatch(
@@ -75,7 +75,7 @@ multi_word_column_is_written_as_a_quoted_atom() ->
         #kura_field{name = finish, type = string, column = ~"end"},
         #kura_field{name = email, type = string, column = ~"email"}
     ]),
-    meck:expect(name_users, indexes, fun() -> [{[~"user handle", ~"end"], #{}}] end),
+    stunt:expect(name_users, indexes, fun() -> [{[~"user handle", ~"end"], #{}}] end),
     {Up, Down} = kura_schema_diff:diff(#{}, kura_schema_diff:build_desired_state([name_users])),
     Source = iolist_to_binary(rebar3_kura_compile:render_migration("m_words", Up, Down, [])),
     [
@@ -109,13 +109,13 @@ generated_source_replays_to_no_diff() ->
         #kura_field{name = id, type = id, primary_key = true, column = ~"user id"},
         #kura_field{name = handle, type = string, column = ~"user handle", nullable = false}
     ]),
-    meck:expect(name_users, indexes, fun() -> [{[~"user handle"], #{unique => true}}] end),
+    stunt:expect(name_users, indexes, fun() -> [{[~"user handle"], #{unique => true}}] end),
     schema(name_members, ~"team members", [
         #kura_field{name = team, type = integer, column = ~"team id"},
         #kura_field{name = user, type = integer, column = ~"user id"}
     ]),
-    meck:expect(name_members, key, fun() -> [team, user] end),
-    meck:expect(name_members, associations, fun() ->
+    stunt:expect(name_members, key, fun() -> [team, user] end),
+    stunt:expect(name_members, associations, fun() ->
         [
             #kura_assoc{
                 name = member,
@@ -133,10 +133,10 @@ generated_source_replays_to_no_diff() ->
     ),
     FromSource = kura_schema_diff:build_db_state([Mod]),
     ?assertEqual({[], []}, kura_schema_diff:diff(FromSource, Desired)),
-    meck:expect(name_members, associations, fun() ->
+    stunt:expect(name_members, associations, fun() ->
         [#kura_assoc{name = member, type = belongs_to, schema = name_users, foreign_key = user}]
     end),
-    meck:expect(name_users, indexes, fun() -> [] end),
+    stunt:expect(name_users, indexes, fun() -> [] end),
     Changed = kura_schema_diff:build_desired_state([name_users, name_members]),
     {ChangedUp, ChangedDown} = kura_schema_diff:diff(FromSource, Changed),
     ?assertEqual(
@@ -228,7 +228,7 @@ history_naming_a_column_both_ways_is_one_column() ->
         #kura_field{name = team, type = integer},
         #kura_field{name = owner, type = integer}
     ]),
-    meck:expect(name_users, indexes, fun() ->
+    stunt:expect(name_users, indexes, fun() ->
         [{[email_address], #{unique => true}}, {[team], #{name => ~"users_team"}}]
     end),
     schema(name_teams, ~"teams", [
@@ -238,10 +238,10 @@ history_naming_a_column_both_ways_is_one_column() ->
     Assoc = fun(Name, Schema, Key) ->
         #kura_assoc{name = Name, type = belongs_to, schema = Schema, foreign_key = Key}
     end,
-    meck:expect(name_users, associations, fun() ->
+    stunt:expect(name_users, associations, fun() ->
         [Assoc(squad, name_teams, team), Assoc(boss, name_users, owner)]
     end),
-    meck:expect(name_teams, associations, fun() -> [Assoc(leader, name_users, lead)] end),
+    stunt:expect(name_teams, associations, fun() -> [Assoc(leader, name_users, lead)] end),
     ?assertEqual(
         {[], []},
         kura_schema_diff:diff(
@@ -293,7 +293,7 @@ index_declared_by_atom_is_on_the_binary_column() ->
         #kura_field{name = id, type = id, primary_key = true},
         #kura_field{name = email, type = string, column = ~"email_address"}
     ]),
-    meck:expect(name_users, indexes, fun() -> [{[id, email_address], [unique]}] end),
+    stunt:expect(name_users, indexes, fun() -> [{[id, email_address], [unique]}] end),
     Desired = kura_schema_diff:build_desired_state([name_users]),
     ?assertEqual(
         [{[id, ~"email_address"], [unique]}], maps:get(~"users", maps:get(indexes, Desired))
@@ -303,7 +303,7 @@ index_declared_by_atom_is_on_the_binary_column() ->
         [_, {create_index, ~"users", [id, ~"email_address"], #{unique := true}}], Up
     ),
     ?assertEqual({[], []}, kura_schema_diff:diff(replayed([Up]), Desired)),
-    meck:expect(name_users, indexes, fun() -> [{[{email_address, desc}], #{}}] end),
+    stunt:expect(name_users, indexes, fun() -> [{[{email_address, desc}], #{}}] end),
     ?assertError(
         {kura_schema_diff, {index_unknown_column, name_users, {email_address, desc}}},
         kura_schema_diff:build_desired_state([name_users])
@@ -434,16 +434,16 @@ replays_to_no_diff({ParentKey, ParentFields, ParentIndexes}, Child, Link, Compos
     Children = fields([{id, id, ChildKey, false}, {parent_id, integer, Link, false} | ChildFields]),
     schema(prop_parent, ~"parents", Parents),
     schema(prop_child, ~"child rows", Children),
-    meck:expect(prop_parent, indexes, fun() -> indexes(ParentIndexes, Parents) end),
-    meck:expect(prop_child, indexes, fun() -> indexes(ChildIndexes, Children) end),
-    meck:expect(prop_child, associations, fun() ->
+    stunt:expect(prop_parent, indexes, fun() -> indexes(ParentIndexes, Parents) end),
+    stunt:expect(prop_child, indexes, fun() -> indexes(ChildIndexes, Children) end),
+    stunt:expect(prop_child, associations, fun() ->
         [
             #kura_assoc{
                 name = parent, type = belongs_to, schema = prop_parent, foreign_key = parent_id
             }
         ]
     end),
-    [meck:expect(prop_child, key, fun() -> [id, parent_id] end) || Composite],
+    [stunt:expect(prop_child, key, fun() -> [id, parent_id] end) || Composite],
     try
         Desired = kura_schema_diff:build_desired_state([prop_parent, prop_child]),
         {Up, Down} = kura_schema_diff:diff(#{}, Desired),
@@ -454,7 +454,7 @@ replays_to_no_diff({ParentKey, ParentFields, ParentIndexes}, Child, Link, Compos
             {[], []} =:= kura_schema_diff:diff(replayed([Up]), Desired) andalso
             {[], []} =:= kura_schema_diff:diff(replayed([Up, Down, Up]), Desired)
     after
-        meck:unload()
+        stunt:unload()
     end.
 
 %% One field per name and one column per text. A field whose column is
@@ -507,9 +507,9 @@ never_an_atom(Prefix) ->
     ]).
 
 schema(Mod, Table, Fields) ->
-    meck:new(Mod, [non_strict]),
-    meck:expect(Mod, table, fun() -> Table end),
-    meck:expect(Mod, fields, fun() -> Fields end).
+    stunt:new(Mod, [non_strict]),
+    stunt:expect(Mod, table, fun() -> Table end),
+    stunt:expect(Mod, fields, fun() -> Fields end).
 
 replayed(History) ->
     Mods = [
@@ -524,15 +524,15 @@ replayed(History) ->
     ],
     [
         begin
-            meck:new(Mod, [non_strict]),
-            meck:expect(Mod, up, fun() -> Ops end)
+            stunt:new(Mod, [non_strict]),
+            stunt:expect(Mod, up, fun() -> Ops end)
         end
      || {Mod, Ops} <- Mods
     ],
     try
         kura_schema_diff:build_db_state([Mod || {Mod, _} <- Mods])
     after
-        [meck:unload(Mod) || {Mod, _} <- Mods]
+        [stunt:unload(Mod) || {Mod, _} <- Mods]
     end.
 
 render(Name, Up, Down) ->

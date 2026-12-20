@@ -17,8 +17,8 @@ drift_is_detected_when_schema_declares_index_missing_from_migrations_test() ->
     %% The asobi case at compile time: schema declares an index that
     %% no migration created. `kura check` must surface this so a CI
     %% gate can fail the PR before merge.
-    meck:new(m_create_t, [non_strict]),
-    meck:expect(m_create_t, up, fun() ->
+    stunt:new(m_create_t, [non_strict]),
+    stunt:expect(m_create_t, up, fun() ->
         [
             {create_table, <<"t">>, [
                 #kura_column{name = id, type = id, primary_key = true},
@@ -26,15 +26,15 @@ drift_is_detected_when_schema_declares_index_missing_from_migrations_test() ->
             ]}
         ]
     end),
-    meck:new(t_schema, [non_strict]),
-    meck:expect(t_schema, table, fun() -> <<"t">> end),
-    meck:expect(t_schema, fields, fun() ->
+    stunt:new(t_schema, [non_strict]),
+    stunt:expect(t_schema, table, fun() -> <<"t">> end),
+    stunt:expect(t_schema, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = email, type = string}
         ]
     end),
-    meck:expect(t_schema, indexes, fun() ->
+    stunt:expect(t_schema, indexes, fun() ->
         [{[email], #{unique => true}}]
     end),
 
@@ -47,14 +47,14 @@ drift_is_detected_when_schema_declares_index_missing_from_migrations_test() ->
     {Up, _Down} = Result,
     ?assertMatch([{create_index, <<"t">>, [email], _}], Up),
 
-    meck:unload([m_create_t, t_schema]).
+    stunt:unload([m_create_t, t_schema]).
 
 no_drift_when_migrations_match_schemas_test() ->
     %% Baseline for the green-build path: a fully migrated table with
     %% all declared indexes covered must produce empty diff. If this
     %% test fails the gate would false-positive on every CI run.
-    meck:new(m_create_t2, [non_strict]),
-    meck:expect(m_create_t2, up, fun() ->
+    stunt:new(m_create_t2, [non_strict]),
+    stunt:expect(m_create_t2, up, fun() ->
         [
             {create_table, <<"t">>, [
                 #kura_column{name = id, type = id, primary_key = true},
@@ -63,15 +63,15 @@ no_drift_when_migrations_match_schemas_test() ->
             {create_index, <<"t">>, [email], #{unique => true}}
         ]
     end),
-    meck:new(t_schema2, [non_strict]),
-    meck:expect(t_schema2, table, fun() -> <<"t">> end),
-    meck:expect(t_schema2, fields, fun() ->
+    stunt:new(t_schema2, [non_strict]),
+    stunt:expect(t_schema2, table, fun() -> <<"t">> end),
+    stunt:expect(t_schema2, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = email, type = string}
         ]
     end),
-    meck:expect(t_schema2, indexes, fun() ->
+    stunt:expect(t_schema2, indexes, fun() ->
         [{[email], #{unique => true}}]
     end),
 
@@ -79,23 +79,23 @@ no_drift_when_migrations_match_schemas_test() ->
     DesiredState = kura_schema_diff:build_desired_state([t_schema2]),
     ?assertEqual({[], []}, kura_schema_diff:diff(DbState, DesiredState)),
 
-    meck:unload([m_create_t2, t_schema2]).
+    stunt:unload([m_create_t2, t_schema2]).
 
 drift_when_schema_adds_a_new_field_test() ->
     %% Common workflow: someone added a field to a schema and forgot
     %% to run `kura compile`. The check must catch the missing
     %% alter_table.
-    meck:new(m_create_t3, [non_strict]),
-    meck:expect(m_create_t3, up, fun() ->
+    stunt:new(m_create_t3, [non_strict]),
+    stunt:expect(m_create_t3, up, fun() ->
         [
             {create_table, <<"t">>, [
                 #kura_column{name = id, type = id, primary_key = true}
             ]}
         ]
     end),
-    meck:new(t_schema3, [non_strict]),
-    meck:expect(t_schema3, table, fun() -> <<"t">> end),
-    meck:expect(t_schema3, fields, fun() ->
+    stunt:new(t_schema3, [non_strict]),
+    stunt:expect(t_schema3, table, fun() -> <<"t">> end),
+    stunt:expect(t_schema3, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = name, type = string}
@@ -115,14 +115,14 @@ drift_when_schema_adds_a_new_field_test() ->
         )
     ),
 
-    meck:unload([m_create_t3, t_schema3]).
+    stunt:unload([m_create_t3, t_schema3]).
 
 drift_when_schema_declares_a_new_table_test() ->
     %% Schema added but never migrated → compile-time check catches
     %% the missing create_table.
-    meck:new(t_schema4, [non_strict]),
-    meck:expect(t_schema4, table, fun() -> <<"new_table">> end),
-    meck:expect(t_schema4, fields, fun() ->
+    stunt:new(t_schema4, [non_strict]),
+    stunt:expect(t_schema4, table, fun() -> <<"new_table">> end),
+    stunt:expect(t_schema4, fields, fun() ->
         [#kura_field{name = id, type = id, primary_key = true}]
     end),
 
@@ -139,7 +139,7 @@ drift_when_schema_declares_a_new_table_test() ->
         )
     ),
 
-    meck:unload(t_schema4).
+    stunt:unload(t_schema4).
 
 %%====================================================================
 %% format_error
