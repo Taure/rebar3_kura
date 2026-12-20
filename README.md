@@ -112,13 +112,15 @@ $ rebar3 kura gen_migration --name events_sequence_guard \
 | Option | |
 |---|---|
 | `--name`, `-n` | Required. Lower-case snake_case: a letter, then letters, digits and `_`, at most 200 characters |
-| `--up`, `-u` | SQL file whose statements become `up/0` |
-| `--down`, `-d` | SQL file whose statements become `down/0` |
+| `--up`, `-u` | PostgreSQL file whose statements become `up/0` |
+| `--down`, `-d` | PostgreSQL file whose statements become `down/0`; required with `--up` |
 | `--app`, `-a` | The application to write into, when the project has several |
 
 The version is the current UTC time, as `compile` takes it, or one second after the latest migration in `src/migrations/` when that one is at or past it, so the new migration always runs last. An existing file is never overwritten. The file goes through the project's erlfmt like a generated migration, and has no `-include_lib` for ELP to call unused.
 
-Without `--up` and `--down`, `up/0` and `down/0` return `[]` for you to fill in. With them, each file is split into statements at every `;` outside a string, a quoted identifier, a dollar-quoted body and a comment, and each statement becomes one `{execute, SQL}`, in file order: kura sends an `execute` as one statement, so a function and its trigger have to be two. A statement over several lines is written as a triple-quoted sigil, so it reads in the migration as it did in the file. Comments outside quoted text are dropped; a comment inside a function body is kept. The SQL files are read once, and the migration holds the SQL from then on, so review the migration.
+Without `--up` and `--down`, `up/0` and `down/0` return `[]` for you to fill in. With them, each file is split into statements at every `;` outside a string, a quoted identifier, a dollar-quoted body and a comment, and each statement becomes one `{execute, SQL}`, in file order: kura sends an `execute` as one statement, so a function and its trigger have to be two. A statement over several lines is written as a triple-quoted sigil, so it reads in the migration as it did in the file. Comments outside quoted text are dropped; a comment inside a function body is kept. The SQL files are read once, and the migration holds the SQL from then on, so review the migration. `--up` without `--down` is refused: give the SQL that undoes it, so the migration can be rolled back.
+
+The files must be PostgreSQL, in UTF-8. A leading byte order mark is dropped, and CRLF line breaks become LF, inside string literals and dollar-quoted bodies too. A control character other than tab and line break, or a bidirectional formatting character such as U+202E, is refused with its line, since it can make the SQL read differently from what it does. A body the splitter would cut at its first `;` is refused with the line its statement starts on, rather than split into fragments: `BEGIN ATOMIC ... END`, a SQLite-style `CREATE TRIGGER ... BEGIN ... END`, a `;` inside parentheses such as `CREATE RULE ... DO (...; ...)`, and a lone `END`. Write a function body in dollar quotes, `AS $$ ... $$`, and put a trigger's body in a function.
 
 With `events_sequence_guard_up.sql`:
 
