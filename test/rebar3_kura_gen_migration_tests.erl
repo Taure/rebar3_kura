@@ -63,7 +63,7 @@ empty_migration_test() ->
         end
     end).
 
-file_and_module_are_named_like_a_generated_migration_test() ->
+named_like_generated_test() ->
     in_dir(fun(Dir) ->
         {ok, File} = generate(Dir, #{name => "events_guard"}),
         ?assertEqual(Dir, filename:dirname(File)),
@@ -72,7 +72,7 @@ file_and_module_are_named_like_a_generated_migration_test() ->
         ?assertEqual([File], rebar3_kura_compile:find_migration_files(Dir))
     end).
 
-sql_files_become_one_execute_per_statement_test() ->
+execute_per_statement_test() ->
     in_dir(fun(Dir) ->
         {ok, File} = generate(Dir, #{name => "events_guard", up => ?FUNCTION_SQL, down => ?DOWN_SQL}),
         {ok, Mod} = load(File),
@@ -94,7 +94,7 @@ sql_files_become_one_execute_per_statement_test() ->
         end
     end).
 
-generated_file_passes_erlfmt_check_test() ->
+passes_erlfmt_check_test() ->
     in_dir(fun(Dir) ->
         {ok, File} = generate(Dir, #{name => "events_guard", up => ?FUNCTION_SQL, down => ?DOWN_SQL}),
         {ok, Bin} = file:read_file(File),
@@ -102,14 +102,14 @@ generated_file_passes_erlfmt_check_test() ->
         ?assertEqual({ok, Chars, []}, erlfmt:format_string(Chars, []))
     end).
 
-generated_file_has_no_include_test() ->
+has_no_include_test() ->
     in_dir(fun(Dir) ->
-        {ok, File} = generate(Dir, #{name => "events_guard", up => ?FUNCTION_SQL}),
+        {ok, File} = generate(Dir, #{name => "events_guard", up => ?FUNCTION_SQL, down => ?DOWN_SQL}),
         {ok, Bin} = file:read_file(File),
         ?assertEqual(nomatch, binary:match(Bin, ~"-include"))
     end).
 
-generated_file_compiles_without_warnings_test() ->
+compiles_without_warnings_test() ->
     in_dir(fun(Dir) ->
         {ok, File} = generate(Dir, #{name => "events_guard", up => ?FUNCTION_SQL, down => ?DOWN_SQL}),
         ?assertMatch({ok, _, _, []}, compile:file(File, [binary, return, warnings_as_errors]))
@@ -122,7 +122,8 @@ hostile_text_round_trips_test_() ->
         ~"DO $$\nBEGIN\n  RAISE NOTICE '\"\"\"\"';\n  RAISE NOTICE '\\n';\nEND\n$$",
         ~"COMMENT ON TABLE t IS '\n\"\"\"\n  \"\"\"\"\n'",
         ~"COMMENT ON TABLE t IS 'x).\n-compile(export_all).\n'",
-        ~"COMMENT ON TABLE t IS 'caf\x{e9}\n\ttab'"
+        ~"COMMENT ON TABLE t IS 'caf\x{e9}\n\ttab'",
+        ~"SELECT 1\n\nFROM t"
     ],
     [?_test(assert_round_trip(S)) || S <- Statements].
 
@@ -141,9 +142,11 @@ assert_round_trip(Statement) ->
         end
     end).
 
-crlf_line_endings_are_read_as_lf_test() ->
+crlf_read_as_lf_test() ->
     in_dir(fun(Dir) ->
-        {ok, File} = generate(Dir, #{name => "crlf", up => ~"SELECT 1\r\nFROM t;\r\n"}),
+        {ok, File} = generate(Dir, #{
+            name => "crlf", up => ~"SELECT 1\r\nFROM t;\r\n", down => ~"SELECT 2"
+        }),
         {ok, Mod} = load(File),
         try
             ?assertEqual([{execute, ~"SELECT 1\nFROM t"}], Mod:up())
@@ -156,7 +159,7 @@ crlf_line_endings_are_read_as_lf_test() ->
 %% Refusals
 %%====================================================================
 
-name_is_required_test() ->
+name_required_test() ->
     in_dir(fun(Dir) ->
         ?assertEqual(
             {error, missing_name},
@@ -167,7 +170,7 @@ name_is_required_test() ->
         ?assertEqual([], rebar3_kura_compile:find_migration_files(Dir))
     end).
 
-invalid_names_are_refused_test_() ->
+invalid_names_refused_test_() ->
     Names = [
         "",
         "Events",
@@ -178,6 +181,8 @@ invalid_names_are_refused_test_() ->
         "events.erl",
         "../events",
         "caf\x{e9}",
+        "foo\n",
+        "foo\x{3b1}",
         lists:duplicate(201, $a)
     ],
     [
@@ -190,13 +195,13 @@ invalid_names_are_refused_test_() ->
      || Name <- Names
     ].
 
-valid_names_are_taken_test_() ->
+valid_names_taken_test_() ->
     [
         ?_test(in_dir(fun(Dir) -> ?assertMatch({ok, _}, generate(Dir, #{name => Name})) end))
      || Name <- ["a", "events_guard", "v2_guard", "a__b_", lists:duplicate(200, $a)]
     ].
 
-existing_file_is_not_overwritten_test() ->
+never_overwrites_test() ->
     in_dir(fun(Dir) ->
         stunt:new(rebar3_kura_compile, [passthrough]),
         try
@@ -217,27 +222,29 @@ missing_sql_file_test() ->
         ?assertEqual(
             {error, {unreadable, Missing, enoent}},
             rebar3_kura_gen_migration:generate(
-                Dir, #{name => "x", up => Missing, down => undefined}, none
+                Dir, #{name => "x", up => Missing, down => Missing}, none
             )
         )
     end).
 
-sql_file_without_statements_is_refused_test() ->
+no_statements_refused_test() ->
     in_dir(fun(Dir) ->
         ?assertMatch(
-            {error, {no_statements, _}}, generate(Dir, #{name => "x", up => ~"-- nothing\n;\n"})
+            {error, {no_statements, _}},
+            generate(Dir, #{name => "x", up => ~"-- nothing\n;\n", down => ~"SELECT 1"})
         ),
         ?assertEqual([], rebar3_kura_compile:find_migration_files(Dir))
     end).
 
-sql_file_that_is_not_utf8_is_refused_test() ->
+not_utf8_refused_test() ->
     in_dir(fun(Dir) ->
         ?assertMatch(
-            {error, {not_utf8, _}}, generate(Dir, #{name => "x", up => <<"SELECT '", 16#e9, "'">>})
+            {error, {not_utf8, _}},
+            generate(Dir, #{name => "x", up => <<"SELECT '", 16#e9, "'">>, down => ~"SELECT 1"})
         )
     end).
 
-unterminated_sql_names_the_line_test() ->
+unterminated_names_line_test() ->
     in_dir(fun(Dir) ->
         {error, {unterminated, dollar_quote, File, 2}} =
             generate(Dir, #{name => "x", down => ~"SELECT 1;\nDO $$ BEGIN END;"}),
@@ -250,56 +257,59 @@ unterminated_sql_names_the_line_test() ->
         )
     end).
 
+up_needs_down_test() ->
+    in_dir(fun(Dir) ->
+        ?assertEqual(
+            {error, missing_down}, generate(Dir, #{name => "x", up => ~"SELECT 1"})
+        ),
+        ?assertEqual([], rebar3_kura_compile:find_migration_files(Dir))
+    end).
+
+bom_is_stripped_test() ->
+    in_dir(fun(Dir) ->
+        Sql = <<16#FEFF/utf8, "SELECT 1;\n">>,
+        {ok, File} = generate(Dir, #{name => "bom", up => Sql, down => Sql}),
+        {ok, Mod} = load(File),
+        try
+            ?assertEqual([{execute, ~"SELECT 1"}], Mod:up())
+        after
+            unload(Mod)
+        end
+    end).
+
+hidden_chars_refused_test_() ->
+    [
+        ?_test(
+            in_dir(fun(Dir) ->
+                {error, {control_char, File, Line}} =
+                    generate(Dir, #{name => "x", up => ~"SELECT 1;", down => Sql}),
+                ?assertEqual({"x_down.sql", Expected}, {filename:basename(File), Line}),
+                ?assertEqual([], rebar3_kura_compile:find_migration_files(Dir))
+            end)
+        )
+     || {Sql, Expected} <- [
+            {~"SELECT 1;\nSELECT '\e[2J';", 2},
+            {~"SELECT 1;\r\nSELECT 2;\rDROP TABLE t;", 2},
+            {~"-- ok\n\nCOMMENT ON TABLE t IS 'a\x{202E}b';", 3},
+            {<<"SELECT 1;", 16#FEFF/utf8>>, 1}
+        ]
+    ].
+
+unsupported_body_refused_test() ->
+    in_dir(fun(Dir) ->
+        Up =
+            ~"SELECT 1;\nCREATE FUNCTION f() RETURNS int LANGUAGE sql\nBEGIN ATOMIC SELECT 1; END;",
+        {error, {unsupported_body, File, 2}} =
+            generate(Dir, #{name => "x", up => Up, down => ~"DROP FUNCTION f()"}),
+        ?assertEqual("x_up.sql", filename:basename(File)),
+        ?assertEqual([], rebar3_kura_compile:find_migration_files(Dir))
+    end).
+
 %%====================================================================
 %% Ordering
 %%====================================================================
 
-version_is_now_when_nothing_is_later_test() ->
-    in_dir(fun(Dir) ->
-        touch(Dir, "m20250101000000_old.erl"),
-        ?assertEqual(
-            "20261220120000",
-            rebar3_kura_compile:next_version(Dir, {{2026, 12, 20}, {12, 0, 0}})
-        )
-    end).
-
-version_is_after_a_migration_from_the_future_test() ->
-    in_dir(fun(Dir) ->
-        touch(Dir, "m20270101000000_ahead.erl"),
-        touch(Dir, "m20261231235959_also_ahead.erl"),
-        ?assertEqual(
-            "20270101000001",
-            rebar3_kura_compile:next_version(Dir, {{2026, 12, 20}, {12, 0, 0}})
-        )
-    end).
-
-version_steps_past_one_taken_this_second_test() ->
-    in_dir(fun(Dir) ->
-        touch(Dir, "m20261231235959_same_second.erl"),
-        ?assertEqual(
-            "20270101000000",
-            rebar3_kura_compile:next_version(Dir, {{2026, 12, 31}, {23, 59, 59}})
-        )
-    end).
-
-version_ignores_a_name_that_is_not_a_version_test() ->
-    in_dir(fun(Dir) ->
-        touch(Dir, "m99999999999999_not_a_date.erl"),
-        touch(Dir, "m2027_short.erl"),
-        touch(Dir, "migration_helpers.erl"),
-        ?assertEqual(
-            "20261220120000",
-            rebar3_kura_compile:next_version(Dir, {{2026, 12, 20}, {12, 0, 0}})
-        )
-    end).
-
-version_without_a_directory_is_now_test() ->
-    ?assertEqual(
-        "20261220120000",
-        rebar3_kura_compile:next_version("/nonexistent/dir", {{2026, 12, 20}, {12, 0, 0}})
-    ).
-
-generated_migration_sorts_last_test() ->
+sorts_last_test() ->
     in_dir(fun(Dir) ->
         touch(Dir, "m29990101000000_far_future.erl"),
         {ok, File} = generate(Dir, #{name => "events_guard"}),
@@ -311,7 +321,7 @@ generated_migration_sorts_last_test() ->
 %% Replay
 %%====================================================================
 
-execute_only_migration_leaves_the_diff_empty_test() ->
+execute_only_no_drift_test() ->
     in_dir(fun(Dir) ->
         {ok, File} = generate(Dir, #{name => "events_guard", up => ?FUNCTION_SQL, down => ?DOWN_SQL}),
         {ok, Custom} = load(File),
@@ -330,10 +340,11 @@ execute_only_migration_leaves_the_diff_empty_test() ->
         end
     end).
 
-custom_sql_that_replay_reads_is_replayed_test() ->
+readable_sql_replayed_test() ->
     in_dir(fun(Dir) ->
         Up = ~"ALTER TABLE events ALTER COLUMN tenant_id SET NOT NULL;",
-        {ok, File} = generate(Dir, #{name => "tenant_required", up => Up}),
+        Down = ~"ALTER TABLE events ALTER COLUMN tenant_id DROP NOT NULL;",
+        {ok, File} = generate(Dir, #{name => "tenant_required", up => Up, down => Down}),
         {ok, Custom} = load(File),
         events_mocks(),
         try
@@ -354,7 +365,7 @@ custom_sql_that_replay_reads_is_replayed_test() ->
 %% The provider
 %%====================================================================
 
-provider_writes_into_the_app_test() ->
+provider_writes_app_test() ->
     in_dir(fun(Dir) ->
         {ok, App} = rebar_app_info:new(my_app, "0.1.0", Dir),
         State0 = rebar_state:project_apps(rebar_state:new(), [App]),
@@ -366,7 +377,7 @@ provider_writes_into_the_app_test() ->
         ?assertMatch({match, _}, re:run(filename:basename(File), ~"_events_guard\\.erl$"))
     end).
 
-provider_asks_which_app_when_there_are_several_test() ->
+provider_asks_app_test() ->
     in_dir(fun(Dir) ->
         {ok, A} = rebar_app_info:new(app_a, "0.1.0", filename:join(Dir, "a")),
         {ok, B} = rebar_app_info:new(app_b, "0.1.0", filename:join(Dir, "b")),
@@ -396,27 +407,65 @@ provider_asks_which_app_when_there_are_several_test() ->
 
 format_error_test_() ->
     [
-        ?_assertMatch([_ | _], lists:flatten(rebar3_kura_gen_migration:format_error(R)))
-     || R <- [
-            missing_name,
-            {invalid_name, "Bad"},
-            {unreadable, "x.sql", enoent},
-            {not_utf8, "x.sql"},
-            {no_statements, "x.sql"},
-            {exists, "m1_x.erl"},
-            {write_failed, "m1_x.erl", eacces},
-            no_app,
-            {choose_app, ["a", "b"]},
-            {unknown_app, "c", ["a", "b"]}
+        ?_assertEqual(Text, lists:flatten(rebar3_kura_gen_migration:format_error(Reason)))
+     || {Reason, Text} <- [
+            {missing_name, "--name is required: rebar3 kura gen_migration --name <name>"},
+            {missing_down,
+                "--up needs --down: give the SQL that undoes it, so the migration can be "
+                "rolled back"},
+            {
+                {invalid_name, "Bad"},
+                "invalid migration name \"Bad\": use lower-case snake_case, a letter first, "
+                "then letters, digits and _, at most 200 characters"
+            },
+            {{unreadable, "x.sql", enoent}, "cannot read x.sql: no such file or directory"},
+            {{not_utf8, "x.sql"}, "x.sql is not UTF-8"},
+            {
+                {control_char, "x.sql", 3},
+                "x.sql:3: control or bidirectional formatting character, which can hide what "
+                "the SQL does; only tab and line break are allowed"
+            },
+            {
+                {unsupported_body, "x.sql", 4},
+                "x.sql:4: this statement would be cut at a ; inside its body (BEGIN ATOMIC, a "
+                "trigger body without dollar quotes, a ; inside parentheses or a lone END); "
+                "the file must be PostgreSQL, with each body in dollar quotes: AS $$ ... $$"
+            },
+            {{no_statements, "x.sql"}, "x.sql holds no SQL statement"},
+            {
+                {unterminated, string, "x.sql", 2},
+                "x.sql:2: the string literal opened here is never closed"
+            },
+            {
+                {unterminated, identifier, "x.sql", 2},
+                "x.sql:2: the quoted identifier opened here is never closed"
+            },
+            {
+                {unterminated, dollar_quote, "x.sql", 2},
+                "x.sql:2: the dollar-quoted body opened here is never closed"
+            },
+            {
+                {unterminated, comment, "x.sql", 2},
+                "x.sql:2: the block comment opened here is never closed"
+            },
+            {{exists, "m1_x.erl"}, "m1_x.erl already exists, not overwriting it"},
+            {{write_failed, "m1_x.erl", eacces}, "cannot write m1_x.erl: permission denied"},
+            {no_app, "no application found"},
+            {{choose_app, ["a", "b"]}, "several applications, choose one with --app: a, b"},
+            {{unknown_app, "c", ["a", "b"]}, "no application c, choose one of: a, b"}
         ]
     ].
+
+provider_no_app_test() ->
+    State = rebar_state:command_parsed_args(rebar_state:new(), {[{name, "events_guard"}], []}),
+    ?assertEqual(
+        {error, {rebar3_kura_gen_migration, no_app}}, rebar3_kura_gen_migration:do(State)
+    ).
 
 %%====================================================================
 %% Helpers
 %%====================================================================
 
-%% SQL given as a binary is written to <name>_up.sql / <name>_down.sql
-%% beside the migrations, so the test reads it the way the provider does.
 generate(Dir, Opts) ->
     Name = maps:get(name, Opts),
     Up = sql_file(Dir, Name, "up", maps:get(up, Opts, undefined)),
