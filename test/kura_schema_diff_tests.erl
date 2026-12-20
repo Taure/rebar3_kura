@@ -1891,6 +1891,50 @@ unreplayed_executes_name_a_known_table_test() ->
         kura_schema_diff:unreplayed_executes(State)
     ).
 
+unreplayed_executes_skip_statements_that_cannot_change_a_table_test() ->
+    Neutral = [
+        ~"CREATE FUNCTION guard() RETURNS trigger AS $$ BEGIN IF NEW.a < 0 THEN RAISE EXCEPTION 'users; no'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql",
+        ~"CREATE OR REPLACE FUNCTION users_count() RETURNS bigint AS 'SELECT count(*) FROM users' LANGUAGE sql",
+        ~"CREATE TRIGGER guard BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION guard()",
+        ~"create or replace constraint trigger guard after update on users for each row execute function guard()",
+        ~"-- why\nCREATE TRIGGER guard2 BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION guard();",
+        ~"CREATE PROCEDURE p() LANGUAGE sql AS $$ UPDATE users SET email = lower(email) $$",
+        ~"DROP TRIGGER guard ON users",
+        ~"DROP FUNCTION IF EXISTS guard()",
+        ~"CREATE POLICY own ON users USING (email = current_user)",
+        ~"ALTER POLICY own ON users USING (true)",
+        ~"DROP POLICY own ON users",
+        ~"GRANT SELECT, INSERT ON users TO app",
+        ~"REVOKE UPDATE ON users FROM app",
+        ~"COMMENT ON TABLE users IS 'drop this'",
+        ~"ALTER TABLE users ENABLE ROW LEVEL SECURITY",
+        ~"ALTER TABLE ONLY users NO FORCE ROW LEVEL SECURITY",
+        ~"ALTER TABLE \"users\" DISABLE TRIGGER guard",
+        ~"ALTER TABLE users ENABLE ALWAYS TRIGGER guard"
+    ],
+    State = replay(
+        [{create_table, ~"users", [#kura_column{name = email, type = string}]}] ++
+            [{execute, SQL} || SQL <- Neutral]
+    ),
+    ?assertEqual([], kura_schema_diff:unreplayed_executes(State)).
+
+unreplayed_executes_still_name_what_could_change_a_table_test() ->
+    Reported = [
+        ~"DROP FUNCTION guard(users) CASCADE",
+        ~"CREATE TRIGGER guard BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION guard(); ALTER TABLE users DROP COLUMN email",
+        ~"CREATE FUNCTION f() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql; ALTER TABLE users DROP COLUMN email",
+        ~"DO $$ BEGIN CREATE TRIGGER guard BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION guard(); END $$",
+        ~"ALTER TABLE users DISABLE TRIGGER guard, DROP COLUMN email",
+        ~"ALTER TABLE users ENABLE ROW LEVEL SECURITY, ADD COLUMN x int",
+        ~"ALTER TABLE users ADD CONSTRAINT positive CHECK (length(email) > 0)",
+        ~"CREATE INDEX users_email_idx ON users (email)"
+    ],
+    State = replay(
+        [{create_table, ~"users", [#kura_column{name = email, type = string}]}] ++
+            [{execute, SQL} || SQL <- Reported]
+    ),
+    ?assertEqual(Reported, kura_schema_diff:unreplayed_executes(State)).
+
 unreplayed_executes_skip_dml_test() ->
     State = replay([
         {create_table, ~"users", [#kura_column{name = email, type = string}]},

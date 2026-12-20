@@ -97,6 +97,96 @@ $ rebar3 kura lint_migrations --warn   # report only, always exit 0
 
 Honours each migration's optional `safe/0` callback as a per-operation opt-out.
 
+### `rebar3 kura gen_migration`
+
+Creates a migration for what the schema diff cannot express: a trigger and its function, a `CHECK` constraint over several columns, a row-level security policy, a grant, a `drop_table`, a primary key change. These are what the rest of this README calls hand-written migrations: the plugin creates the file, you supply the operations.
+
+```
+$ rebar3 kura gen_migration --name events_sequence_guard
+===> kura: generated src/migrations/m20261220120000_events_sequence_guard.erl
+
+$ rebar3 kura gen_migration --name events_sequence_guard \
+    --up sql/events_sequence_guard_up.sql --down sql/events_sequence_guard_down.sql
+```
+
+| Option | |
+|---|---|
+| `--name`, `-n` | Required. Lower-case snake_case: a letter, then letters, digits and `_`, at most 200 characters |
+| `--up`, `-u` | SQL file whose statements become `up/0` |
+| `--down`, `-d` | SQL file whose statements become `down/0` |
+| `--app`, `-a` | The application to write into, when the project has several |
+
+The version is the current UTC time, as `compile` takes it, or one second after the latest migration in `src/migrations/` when that one is at or past it, so the new migration always runs last. An existing file is never overwritten. The file goes through the project's erlfmt like a generated migration, and has no `-include_lib` for ELP to call unused.
+
+Without `--up` and `--down`, `up/0` and `down/0` return `[]` for you to fill in. With them, each file is split into statements at every `;` outside a string, a quoted identifier, a dollar-quoted body and a comment, and each statement becomes one `{execute, SQL}`, in file order: kura sends an `execute` as one statement, so a function and its trigger have to be two. A statement over several lines is written as a triple-quoted sigil, so it reads in the migration as it did in the file. Comments outside quoted text are dropped; a comment inside a function body is kept. The SQL files are read once, and the migration holds the SQL from then on, so review the migration.
+
+With `events_sequence_guard_up.sql`:
+
+```sql
+-- Refuse a row that does not extend the tenant's chain.
+CREATE FUNCTION events_sequence_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.sequence_num <> (SELECT coalesce(max(sequence_num), 0) + 1
+                          FROM events WHERE tenant_id = NEW.tenant_id) THEN
+    RAISE EXCEPTION 'sequence_num % is not the head + 1', NEW.sequence_num;
+  END IF;
+  RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER events_sequence_guard BEFORE INSERT ON events
+  FOR EACH ROW EXECUTE FUNCTION events_sequence_guard();
+```
+
+and `events_sequence_guard_down.sql`:
+
+```sql
+DROP TRIGGER events_sequence_guard ON events;
+DROP FUNCTION events_sequence_guard();
+```
+
+the generated migration is:
+
+```erlang
+-module(m20261220120000_events_sequence_guard).
+-moduledoc false.
+-behaviour(kura_migration).
+-export([up/0, down/0]).
+
+-spec up() -> [kura_migration:operation()].
+up() ->
+    [
+        {execute,
+            ~"""
+        CREATE FUNCTION events_sequence_guard() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.sequence_num <> (SELECT coalesce(max(sequence_num), 0) + 1
+                                  FROM events WHERE tenant_id = NEW.tenant_id) THEN
+            RAISE EXCEPTION 'sequence_num % is not the head + 1', NEW.sequence_num;
+          END IF;
+          RETURN NEW;
+        END
+        $$
+        """},
+        {execute,
+            ~"""
+        CREATE TRIGGER events_sequence_guard BEFORE INSERT ON events
+          FOR EACH ROW EXECUTE FUNCTION events_sequence_guard()
+        """}
+    ].
+
+-spec down() -> [kura_migration:operation()].
+down() ->
+    [
+        {execute, ~"DROP TRIGGER events_sequence_guard ON events"},
+        {execute, ~"DROP FUNCTION events_sequence_guard()"}
+    ].
+```
+
+The next `compile` replays it with the rest of the history (see [Hand-written `execute` in migration history](#hand-written-execute-in-migration-history)) and says the schemas are up to date. A statement that cannot change a table, like the two above, is skipped without a warning.
+
 ### `rebar3 kura gen_auth` (deprecated)
 
 Deprecated: gen_auth now belongs to [rebar3_nova](https://github.com/novaframework/rebar3_nova). Use `rebar3 nova gen_auth`, which targets [nova_auth](https://github.com/novaframework/nova_auth) 0.3. `rebar3 kura gen_auth` prints a deprecation warning and still generates the same authentication schema and migration scaffolding as before; it will be removed in a future release.
@@ -112,7 +202,7 @@ The pre-compile hook detects:
 
 It does **not** auto-generate:
 
-- `drop_table` operations (destructive — write manually)
+- `drop_table` operations (destructive: write one in a migration from `rebar3 kura gen_migration`)
 - Primary key changes (refused, see below)
 
 A table's primary key is the schema's own, as `kura_schema:key/1` resolves
@@ -281,12 +371,23 @@ it alone while the schema agrees on its references and `ON DELETE`, and
 aborts with `fk_not_owned` rather than regenerate it and lose the clause.
 
 Each of these must name a table and column replay knows about, and a
-`DROP CONSTRAINT` a foreign key it recorded. Any other `execute` that names a
-table in the replayed state and holds `ALTER`, `CREATE` or `DROP` outside a
-quoted string (`CREATE TRIGGER`, `ADD CHECK`, a multi-column constraint, a
-default that is an expression, a `DO` block, several statements in one string,
-...) is not replayed. `compile` and `check` print a warning per statement, so
-a drift report that follows one can be read with that in mind.
+`DROP CONSTRAINT` a foreign key it recorded.
+
+A statement that cannot change a column, a default, a key or an index has
+nothing to replay and is skipped: `CREATE [OR REPLACE] [CONSTRAINT] TRIGGER`,
+`CREATE [OR REPLACE] FUNCTION` or `PROCEDURE`, `DROP TRIGGER`, `FUNCTION`,
+`PROCEDURE` or `POLICY`, `CREATE` or `ALTER POLICY`, `GRANT`, `REVOKE`,
+`COMMENT ON`, and `ALTER TABLE t` with only `ENABLE` or `DISABLE [ALWAYS |
+REPLICA] TRIGGER name` or `[NO] FORCE`, `ENABLE` or `DISABLE ROW LEVEL
+SECURITY`. It has to be the only statement in its `execute` and hold no
+`CASCADE`, which can drop a default or a constraint along with what it drops.
+
+Any other `execute` that names a table in the replayed state and holds
+`ALTER`, `CREATE` or `DROP` outside a quoted string (`ADD CHECK`, a
+multi-column constraint, a default that is an expression, a `CREATE INDEX`, a
+`DO` block, several statements in one string, ...) is not replayed. `compile`
+and `check` print a warning per statement, so a drift report that follows one
+can be read with that in mind.
 
 ### pgvector columns
 

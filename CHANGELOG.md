@@ -12,10 +12,15 @@
 
 ### Added
 
+- `rebar3 kura gen_migration --name <name> [--up file.sql] [--down file.sql] [--app <app>]` creates a migration for what the schema diff cannot express, such as a trigger and its function. Without SQL files `up/0` and `down/0` are empty; with them each statement in the file becomes one `{execute, SQL}`, split at `;` outside strings, quoted identifiers, dollar-quoted bodies and comments. The file is versioned after every existing migration, formatted with the project's erlfmt, and never overwrites one (#69)
+- Replay skips, without a warning, a single statement that cannot change a column, a default, a key or an index: `CREATE TRIGGER`, `CREATE FUNCTION`, `CREATE PROCEDURE`, `DROP TRIGGER`/`FUNCTION`/`PROCEDURE`/`POLICY`, `CREATE`/`ALTER POLICY`, `GRANT`, `REVOKE`, `COMMENT ON`, and `ALTER TABLE` that only enables or disables a trigger or row-level security. One holding `CASCADE` is still reported
+
 - `gen_schemas` reads a pgvector column's dimension, so `vector(N)` becomes `{vector, N}` instead of a bare `vector`, and `vector(N)[]` becomes `{array, {vector, N}}`
 - The first generated migration that adds a vector column starts `up/0` with a commented-out `{execute, ~"CREATE EXTENSION IF NOT EXISTS vector"}`, for PostgreSQL, unless the history has ever had a vector column or creates the extension. Replay reads `CREATE EXTENSION [IF NOT EXISTS] name` for this. `kura_schema_diff:required_extensions/2` lists what a set of ops needs
 
 ### Changed
+
+- A generated migration is versioned one second after the latest migration in `src/migrations/` when that one is at or past the current time, instead of before it, so it always runs and replays last
 
 - `rebar3 kura check` is documented to run before anything that compiles: the compile hook writes the missing migration first, so a check after `rebar3 compile`, `eunit` or `ct` always passes. If your CI runs `kura check` after a compiling step, move it before, or fail the build when the step left changes (`git diff --exit-code` and no untracked files under `src/migrations`)
 - `rebar3 kura setup` suggests `{kura, "~> 2.31"}` and `{kura_postgres, "~> 1.2"}`, and the generated repo module has no `start/0`: kura starts the pool from the `{repos, #{...}}` config at boot

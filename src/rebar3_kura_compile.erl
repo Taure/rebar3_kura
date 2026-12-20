@@ -13,14 +13,17 @@
     report_unreplayed/1,
     report_embedded/1,
     erlfmt_opts/1,
-    format_source/2
+    format_source/2,
+    next_version/1
 ]).
 
 -ifdef(TEST).
--export([derive_description/1]).
+-export([derive_description/1, next_version/2]).
 -endif.
 
 -include_lib("kura/include/kura.hrl").
+
+-export_type([fmt_opt/0]).
 
 -type fmt_opt() :: {print_width, pos_integer()} | {pragma, require | insert | delete}.
 
@@ -235,7 +238,7 @@ cleanup(Modules) ->
 %%====================================================================
 
 generate_migration(MigDir, UpOps, DownOps, Extensions, FmtOpts) ->
-    Timestamp = make_timestamp(MigDir),
+    Timestamp = next_version(MigDir),
     Desc = derive_description(UpOps),
     ModName = lists:flatten(io_lib:format("m~s_~s", [Timestamp, Desc])),
     FileName = filename:join(MigDir, ModName ++ ".erl"),
@@ -244,29 +247,35 @@ generate_migration(MigDir, UpOps, DownOps, Extensions, FmtOpts) ->
     ok = file:write_file(FileName, Content),
     rebar_api:info("kura: generated ~s", [FileName]).
 
-make_timestamp(MigDir) ->
-    {{Y, Mo, D}, {H, Mi, S}} = calendar:universal_time(),
-    Ts = lists:flatten(
-        io_lib:format(
-            "~4..0B~2..0B~2..0B~2..0B~2..0B~2..0B",
-            [Y, Mo, D, H, Mi, S]
-        )
-    ),
-    %% Check for collision
-    Pattern = filename:join(MigDir, "m" ++ Ts ++ "_*.erl"),
-    case filelib:wildcard(Pattern) of
-        [] ->
-            Ts;
-        _ ->
-            %% Bump by 1 second
-            Secs = calendar:datetime_to_gregorian_seconds({{Y, Mo, D}, {H, Mi, S}}) + 1,
-            {{Y2, Mo2, D2}, {H2, Mi2, S2}} = calendar:gregorian_seconds_to_datetime(Secs),
-            lists:flatten(
-                io_lib:format(
-                    "~4..0B~2..0B~2..0B~2..0B~2..0B~2..0B",
-                    [Y2, Mo2, D2, H2, Mi2, S2]
-                )
-            )
+-spec next_version(file:filename()) -> string().
+next_version(MigDir) ->
+    next_version(MigDir, calendar:universal_time()).
+
+%% The current UTC time, unless a migration in the directory is already at or
+%% past it: then one second after the latest, so a new migration sorts,
+%% replays and runs after every one before it.
+-spec next_version(file:filename(), calendar:datetime()) -> string().
+next_version(MigDir, Now) ->
+    Secs = calendar:datetime_to_gregorian_seconds(Now),
+    Versions = [V || F <- find_migration_files(MigDir), V <- version_seconds(F)],
+    Latest = lists:max([Secs - 1 | Versions]),
+    {{Y, Mo, D}, {H, Mi, S}} = calendar:gregorian_seconds_to_datetime(max(Secs, Latest + 1)),
+    lists:flatten(io_lib:format("~4..0B~2..0B~2..0B~2..0B~2..0B~2..0B", [Y, Mo, D, H, Mi, S])).
+
+-spec version_seconds(file:filename()) -> [non_neg_integer()].
+version_seconds(File) ->
+    case re:run(filename:basename(File), ~"^m([0-9]{14})_", [{capture, all_but_first, list}]) of
+        {match, [Digits]} ->
+            [Y, Mo, D, H, Mi, S] = [
+                list_to_integer(lists:sublist(Digits, From, Len))
+             || {From, Len} <- [{1, 4}, {5, 2}, {7, 2}, {9, 2}, {11, 2}, {13, 2}]
+            ],
+            case calendar:valid_date(Y, Mo, D) andalso H < 24 andalso Mi < 60 andalso S < 60 of
+                true -> [calendar:datetime_to_gregorian_seconds({{Y, Mo, D}, {H, Mi, S}})];
+                false -> []
+            end;
+        nomatch ->
+            []
     end.
 
 derive_description(Ops) ->

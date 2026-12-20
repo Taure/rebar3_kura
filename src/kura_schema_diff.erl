@@ -48,6 +48,22 @@
 -define(DROP_CONSTRAINT_RE,
     <<"(?is)^ALTER\\s+TABLE\\s+", ?IDENT, "\\s+DROP\\s+CONSTRAINT\\s+", ?IDENT, "$">>
 ).
+%% Statements that cannot change a column, a default, a key or an index.
+-define(NEUTRAL_RE, <<
+    "(?is)^(?:"
+    "CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:CONSTRAINT\\s+)?TRIGGER"
+    "|CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:FUNCTION|PROCEDURE)"
+    "|DROP\\s+(?:TRIGGER|FUNCTION|PROCEDURE|POLICY)"
+    "|(?:CREATE|ALTER)\\s+POLICY"
+    "|GRANT|REVOKE|COMMENT\\s+ON"
+    ")\\s"
+>>).
+-define(NEUTRAL_ALTER_TABLE_RE, <<
+    "(?is)^ALTER\\s+TABLE\\s+(?:ONLY\\s+)?",
+    ?IDENT,
+    "\\s+(?:(?:ENABLE|DISABLE)\\s+(?:(?:ALWAYS|REPLICA)\\s+)?TRIGGER\\s+[^\\s,]+"
+    "|(?:ENABLE|DISABLE|FORCE|NO\\s+FORCE)\\s+ROW\\s+LEVEL\\s+SECURITY)$"
+>>).
 
 -doc """
 The name of a column. A field's own name is an atom; a field stored under
@@ -1702,14 +1718,28 @@ constraint_name(Table, Col, <<>>) -> fk_constraint_name(Table, Col);
 constraint_name(_Table, _Col, Name) -> Name.
 
 %% Only DDL can change what a table looks like; a backfill that names the
-%% table does not.
+%% table does not, and neither does a trigger, a function, a policy, a grant
+%% or a comment on it.
 note_unreplayed(SQL, Stmt, #{columns := Cols} = State) ->
     case
-        is_ddl(Stmt) andalso
+        is_ddl(Stmt) andalso not is_neutral(Stmt) andalso
             lists:any(fun(Table) -> names_table(Stmt, Table) end, maps:keys(Cols))
     of
         true -> State#{unreplayed => maps:get(unreplayed, State, []) ++ [SQL]};
         false -> State
+    end.
+
+%% One statement only, read without its comments: a second one after a
+%% function body could change anything. CASCADE can drop a default or a
+%% constraint that depends on what is dropped.
+is_neutral(Stmt) ->
+    case rebar3_kura_sql:statements(Stmt) of
+        {ok, [One]} ->
+            (re:run(One, ?NEUTRAL_RE, [{capture, none}]) =:= match orelse
+                re:run(One, ?NEUTRAL_ALTER_TABLE_RE, [{capture, none}]) =:= match) andalso
+                re:run(unquoted(One), ~"\\bCASCADE\\b", [caseless, {capture, none}]) =:= nomatch;
+        _ ->
+            false
     end.
 
 is_ddl(Stmt) ->
