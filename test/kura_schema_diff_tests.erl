@@ -17,8 +17,8 @@ build_db_state_empty_test() ->
     ?assertEqual([], kura_schema_diff:unreplayed_executes(State)).
 
 build_db_state_create_table_test() ->
-    meck:new(m_create, [non_strict]),
-    meck:expect(m_create, up, fun() ->
+    stunt:new(m_create, [non_strict]),
+    stunt:expect(m_create, up, fun() ->
         [
             {create_table, <<"pets">>, [
                 #kura_column{name = id, type = id, primary_key = true},
@@ -29,19 +29,19 @@ build_db_state_create_table_test() ->
     State = cols(kura_schema_diff:build_db_state([m_create])),
     ?assert(maps:is_key(<<"pets">>, State)),
     ?assertEqual(2, length(maps:get(<<"pets">>, State))),
-    meck:unload(m_create).
+    stunt:unload(m_create).
 
 build_db_state_alter_table_test() ->
-    meck:new(m_a_create, [non_strict]),
-    meck:new(m_b_alter, [non_strict]),
-    meck:expect(m_a_create, up, fun() ->
+    stunt:new(m_a_create, [non_strict]),
+    stunt:new(m_b_alter, [non_strict]),
+    stunt:expect(m_a_create, up, fun() ->
         [
             {create_table, <<"pets">>, [
                 #kura_column{name = id, type = id}
             ]}
         ]
     end),
-    meck:expect(m_b_alter, up, fun() ->
+    stunt:expect(m_b_alter, up, fun() ->
         [
             {alter_table, <<"pets">>, [
                 {add_column, #kura_column{name = age, type = integer}}
@@ -53,25 +53,25 @@ build_db_state_alter_table_test() ->
     ?assertEqual(2, length(Cols)),
     Names = [C#kura_column.name || C <- Cols],
     ?assert(lists:member(age, Names)),
-    meck:unload([m_a_create, m_b_alter]).
+    stunt:unload([m_a_create, m_b_alter]).
 
 build_db_state_drop_table_test() ->
-    meck:new(m_create3, [non_strict]),
-    meck:new(m_drop, [non_strict]),
-    meck:expect(m_create3, up, fun() ->
+    stunt:new(m_create3, [non_strict]),
+    stunt:new(m_drop, [non_strict]),
+    stunt:expect(m_create3, up, fun() ->
         [{create_table, <<"tmp">>, [#kura_column{name = id, type = id}]}]
     end),
-    meck:expect(m_drop, up, fun() ->
+    stunt:expect(m_drop, up, fun() ->
         [{drop_table, <<"tmp">>}]
     end),
     State = cols(kura_schema_diff:build_db_state([m_create3, m_drop])),
     ?assertNot(maps:is_key(<<"tmp">>, State)),
-    meck:unload([m_create3, m_drop]).
+    stunt:unload([m_create3, m_drop]).
 
 build_db_state_drop_column_test() ->
-    meck:new(m_create4, [non_strict]),
-    meck:new(m_dropcol, [non_strict]),
-    meck:expect(m_create4, up, fun() ->
+    stunt:new(m_create4, [non_strict]),
+    stunt:new(m_dropcol, [non_strict]),
+    stunt:expect(m_create4, up, fun() ->
         [
             {create_table, <<"t">>, [
                 #kura_column{name = id, type = id},
@@ -79,18 +79,18 @@ build_db_state_drop_column_test() ->
             ]}
         ]
     end),
-    meck:expect(m_dropcol, up, fun() ->
+    stunt:expect(m_dropcol, up, fun() ->
         [{alter_table, <<"t">>, [{drop_column, old}]}]
     end),
     State = cols(kura_schema_diff:build_db_state([m_create4, m_dropcol])),
     Cols = maps:get(<<"t">>, State),
     ?assertEqual(1, length(Cols)),
     ?assertEqual(id, (hd(Cols))#kura_column.name),
-    meck:unload([m_create4, m_dropcol]).
+    stunt:unload([m_create4, m_dropcol]).
 
 build_db_state_skips_index_ops_test() ->
-    meck:new(m_idx, [non_strict]),
-    meck:expect(m_idx, up, fun() ->
+    stunt:new(m_idx, [non_strict]),
+    stunt:expect(m_idx, up, fun() ->
         [
             {create_table, <<"t">>, [#kura_column{name = id, type = id}]},
             {create_index, <<"idx_t_id">>, <<"t">>, [id], []},
@@ -99,12 +99,12 @@ build_db_state_skips_index_ops_test() ->
     end),
     State = cols(kura_schema_diff:build_db_state([m_idx])),
     ?assertEqual(1, length(maps:get(<<"t">>, State))),
-    meck:unload(m_idx).
+    stunt:unload(m_idx).
 
 build_db_state_rename_column_test() ->
-    meck:new(m_rc_create, [non_strict]),
-    meck:new(m_rc_rename, [non_strict]),
-    meck:expect(m_rc_create, up, fun() ->
+    stunt:new(m_rc_create, [non_strict]),
+    stunt:new(m_rc_rename, [non_strict]),
+    stunt:expect(m_rc_create, up, fun() ->
         [
             {create_table, <<"t">>, [
                 #kura_column{name = id, type = id},
@@ -112,7 +112,7 @@ build_db_state_rename_column_test() ->
             ]}
         ]
     end),
-    meck:expect(m_rc_rename, up, fun() ->
+    stunt:expect(m_rc_rename, up, fun() ->
         [{alter_table, <<"t">>, [{rename_column, old_name, new_name}]}]
     end),
     State = cols(kura_schema_diff:build_db_state([m_rc_create, m_rc_rename])),
@@ -120,12 +120,12 @@ build_db_state_rename_column_test() ->
     Names = [C#kura_column.name || C <- Cols],
     ?assert(lists:member(new_name, Names)),
     ?assertNot(lists:member(old_name, Names)),
-    meck:unload([m_rc_create, m_rc_rename]).
+    stunt:unload([m_rc_create, m_rc_rename]).
 
 build_db_state_modify_column_test() ->
-    meck:new(m_mc_create, [non_strict]),
-    meck:new(m_mc_modify, [non_strict]),
-    meck:expect(m_mc_create, up, fun() ->
+    stunt:new(m_mc_create, [non_strict]),
+    stunt:new(m_mc_modify, [non_strict]),
+    stunt:expect(m_mc_create, up, fun() ->
         [
             {create_table, <<"t">>, [
                 #kura_column{name = id, type = id},
@@ -133,17 +133,17 @@ build_db_state_modify_column_test() ->
             ]}
         ]
     end),
-    meck:expect(m_mc_modify, up, fun() ->
+    stunt:expect(m_mc_modify, up, fun() ->
         [{alter_table, <<"t">>, [{modify_column, age, float}]}]
     end),
     State = cols(kura_schema_diff:build_db_state([m_mc_create, m_mc_modify])),
     [_, AgeCol] = maps:get(<<"t">>, State),
     ?assertEqual(float, AgeCol#kura_column.type),
-    meck:unload([m_mc_create, m_mc_modify]).
+    stunt:unload([m_mc_create, m_mc_modify]).
 
 build_db_state_multiple_tables_test() ->
-    meck:new(m_multi, [non_strict]),
-    meck:expect(m_multi, up, fun() ->
+    stunt:new(m_multi, [non_strict]),
+    stunt:expect(m_multi, up, fun() ->
         [
             {create_table, <<"users">>, [#kura_column{name = id, type = id}]},
             {create_table, <<"posts">>, [
@@ -156,44 +156,44 @@ build_db_state_multiple_tables_test() ->
     ?assertEqual(2, maps:size(State)),
     ?assertEqual(1, length(maps:get(<<"users">>, State))),
     ?assertEqual(2, length(maps:get(<<"posts">>, State))),
-    meck:unload(m_multi).
+    stunt:unload(m_multi).
 
 build_db_state_multiple_alters_same_table_test() ->
-    meck:new(m_maa_create, [non_strict]),
-    meck:new(m_mab_alter1, [non_strict]),
-    meck:new(m_mac_alter2, [non_strict]),
-    meck:expect(m_maa_create, up, fun() ->
+    stunt:new(m_maa_create, [non_strict]),
+    stunt:new(m_mab_alter1, [non_strict]),
+    stunt:new(m_mac_alter2, [non_strict]),
+    stunt:expect(m_maa_create, up, fun() ->
         [{create_table, <<"t">>, [#kura_column{name = id, type = id}]}]
     end),
-    meck:expect(m_mab_alter1, up, fun() ->
+    stunt:expect(m_mab_alter1, up, fun() ->
         [{alter_table, <<"t">>, [{add_column, #kura_column{name = a, type = string}}]}]
     end),
-    meck:expect(m_mac_alter2, up, fun() ->
+    stunt:expect(m_mac_alter2, up, fun() ->
         [{alter_table, <<"t">>, [{add_column, #kura_column{name = b, type = integer}}]}]
     end),
     State = cols(kura_schema_diff:build_db_state([m_maa_create, m_mab_alter1, m_mac_alter2])),
     Cols = maps:get(<<"t">>, State),
     ?assertEqual(3, length(Cols)),
-    meck:unload([m_maa_create, m_mab_alter1, m_mac_alter2]).
+    stunt:unload([m_maa_create, m_mab_alter1, m_mac_alter2]).
 
 build_db_state_alter_nonexistent_table_test() ->
     %% Altering a table that doesn't exist yet (edge case) — should create empty then add
-    meck:new(m_ghost, [non_strict]),
-    meck:expect(m_ghost, up, fun() ->
+    stunt:new(m_ghost, [non_strict]),
+    stunt:expect(m_ghost, up, fun() ->
         [{alter_table, <<"ghost">>, [{add_column, #kura_column{name = x, type = string}}]}]
     end),
     State = cols(kura_schema_diff:build_db_state([m_ghost])),
     ?assertEqual([#kura_column{name = x, type = string}], maps:get(<<"ghost">>, State)),
-    meck:unload(m_ghost).
+    stunt:unload(m_ghost).
 
 %%====================================================================
 %% build_desired_state tests
 %%====================================================================
 
 build_desired_state_test() ->
-    meck:new(test_schema, [non_strict]),
-    meck:expect(test_schema, table, fun() -> <<"users">> end),
-    meck:expect(test_schema, fields, fun() ->
+    stunt:new(test_schema, [non_strict]),
+    stunt:expect(test_schema, table, fun() -> <<"users">> end),
+    stunt:expect(test_schema, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true, nullable = false},
             #kura_field{name = name, type = string},
@@ -206,7 +206,7 @@ build_desired_state_test() ->
     ?assertEqual(2, length(Cols)),
     Names = [C#kura_column.name || C <- Cols],
     ?assertNot(lists:member(display, Names)),
-    meck:unload(test_schema).
+    stunt:unload(test_schema).
 
 build_desired_state_empty_test() ->
     ?assertEqual(
@@ -215,24 +215,24 @@ build_desired_state_empty_test() ->
     ).
 
 build_desired_state_multiple_schemas_test() ->
-    meck:new(schema_a, [non_strict]),
-    meck:new(schema_b, [non_strict]),
-    meck:expect(schema_a, table, fun() -> <<"a">> end),
-    meck:expect(schema_a, fields, fun() -> [#kura_field{name = id, type = id}] end),
-    meck:expect(schema_b, table, fun() -> <<"b">> end),
-    meck:expect(schema_b, fields, fun() ->
+    stunt:new(schema_a, [non_strict]),
+    stunt:new(schema_b, [non_strict]),
+    stunt:expect(schema_a, table, fun() -> <<"a">> end),
+    stunt:expect(schema_a, fields, fun() -> [#kura_field{name = id, type = id}] end),
+    stunt:expect(schema_b, table, fun() -> <<"b">> end),
+    stunt:expect(schema_b, fields, fun() ->
         [#kura_field{name = id, type = id}, #kura_field{name = x, type = string}]
     end),
     State = cols(kura_schema_diff:build_desired_state([schema_a, schema_b])),
     ?assertEqual(2, maps:size(State)),
     ?assertEqual(1, length(maps:get(<<"a">>, State))),
     ?assertEqual(2, length(maps:get(<<"b">>, State))),
-    meck:unload([schema_a, schema_b]).
+    stunt:unload([schema_a, schema_b]).
 
 build_desired_state_all_virtual_test() ->
-    meck:new(schema_virt, [non_strict]),
-    meck:expect(schema_virt, table, fun() -> <<"v">> end),
-    meck:expect(schema_virt, fields, fun() ->
+    stunt:new(schema_virt, [non_strict]),
+    stunt:expect(schema_virt, table, fun() -> <<"v">> end),
+    stunt:expect(schema_virt, fields, fun() ->
         [
             #kura_field{name = x, type = string, virtual = true},
             #kura_field{name = y, type = integer, virtual = true}
@@ -240,18 +240,18 @@ build_desired_state_all_virtual_test() ->
     end),
     State = cols(kura_schema_diff:build_desired_state([schema_virt])),
     ?assertEqual([], maps:get(<<"v">>, State)),
-    meck:unload(schema_virt).
+    stunt:unload(schema_virt).
 
 build_desired_state_preserves_defaults_test() ->
-    meck:new(schema_def, [non_strict]),
-    meck:expect(schema_def, table, fun() -> <<"t">> end),
-    meck:expect(schema_def, fields, fun() ->
+    stunt:new(schema_def, [non_strict]),
+    stunt:expect(schema_def, table, fun() -> <<"t">> end),
+    stunt:expect(schema_def, fields, fun() ->
         [#kura_field{name = active, type = boolean, default = true}]
     end),
     State = cols(kura_schema_diff:build_desired_state([schema_def])),
     [Col] = maps:get(<<"t">>, State),
     ?assertEqual(true, Col#kura_column.default),
-    meck:unload(schema_def).
+    stunt:unload(schema_def).
 
 %%====================================================================
 %% diff tests
@@ -519,9 +519,9 @@ diff_combined_type_and_nullable_test() ->
     ).
 
 build_db_state_nullable_replay_test() ->
-    meck:new(m_nra_create, [non_strict]),
-    meck:new(m_nrb_alter, [non_strict]),
-    meck:expect(m_nra_create, up, fun() ->
+    stunt:new(m_nra_create, [non_strict]),
+    stunt:new(m_nrb_alter, [non_strict]),
+    stunt:expect(m_nra_create, up, fun() ->
         [
             {create_table, <<"t">>, [
                 #kura_column{name = id, type = id},
@@ -529,31 +529,31 @@ build_db_state_nullable_replay_test() ->
             ]}
         ]
     end),
-    meck:expect(m_nrb_alter, up, fun() ->
+    stunt:expect(m_nrb_alter, up, fun() ->
         [{execute, <<"ALTER TABLE \"t\" ALTER COLUMN \"name\" SET NOT NULL">>}]
     end),
     State = cols(kura_schema_diff:build_db_state([m_nra_create, m_nrb_alter])),
     [_, NameCol] = maps:get(<<"t">>, State),
     ?assertEqual(false, NameCol#kura_column.nullable),
-    meck:unload([m_nra_create, m_nrb_alter]).
+    stunt:unload([m_nra_create, m_nrb_alter]).
 
 build_db_state_default_replay_test() ->
-    meck:new(m_dra_create, [non_strict]),
-    meck:new(m_drb_alter, [non_strict]),
-    meck:expect(m_dra_create, up, fun() ->
+    stunt:new(m_dra_create, [non_strict]),
+    stunt:new(m_drb_alter, [non_strict]),
+    stunt:expect(m_dra_create, up, fun() ->
         [
             {create_table, <<"t">>, [
                 #kura_column{name = active, type = boolean}
             ]}
         ]
     end),
-    meck:expect(m_drb_alter, up, fun() ->
+    stunt:expect(m_drb_alter, up, fun() ->
         [{execute, <<"ALTER TABLE \"t\" ALTER COLUMN \"active\" SET DEFAULT true">>}]
     end),
     State = cols(kura_schema_diff:build_db_state([m_dra_create, m_drb_alter])),
     [Col] = maps:get(<<"t">>, State),
     ?assertEqual(true, Col#kura_column.default),
-    meck:unload([m_dra_create, m_drb_alter]).
+    stunt:unload([m_dra_create, m_drb_alter]).
 
 diff_down_ops_are_reversible_test() ->
     %% Applying up then down should return to original state
@@ -628,49 +628,49 @@ field_to_column_all_types_test() ->
 %%====================================================================
 
 build_desired_state_belongs_to_enrichment_test() ->
-    meck:new(bt_user, [non_strict]),
-    meck:new(bt_post, [non_strict]),
-    meck:expect(bt_user, table, fun() -> <<"users">> end),
-    meck:expect(bt_user, fields, fun() ->
+    stunt:new(bt_user, [non_strict]),
+    stunt:new(bt_post, [non_strict]),
+    stunt:expect(bt_user, table, fun() -> <<"users">> end),
+    stunt:expect(bt_user, fields, fun() ->
         [#kura_field{name = id, type = id, primary_key = true}]
     end),
-    meck:expect(bt_post, table, fun() -> <<"posts">> end),
-    meck:expect(bt_post, fields, fun() ->
+    stunt:expect(bt_post, table, fun() -> <<"posts">> end),
+    stunt:expect(bt_post, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = user_id, type = integer}
         ]
     end),
-    meck:expect(bt_post, associations, fun() ->
+    stunt:expect(bt_post, associations, fun() ->
         [#kura_assoc{name = user, type = belongs_to, schema = bt_user, foreign_key = user_id}]
     end),
     State = cols(kura_schema_diff:build_desired_state([bt_post])),
     [_, FkCol] = maps:get(<<"posts">>, State),
     ?assertEqual({<<"users">>, id}, FkCol#kura_column.references),
     ?assertEqual(no_action, FkCol#kura_column.on_delete),
-    meck:unload([bt_user, bt_post]).
+    stunt:unload([bt_user, bt_post]).
 
 build_desired_state_no_associations_callback_test() ->
-    meck:new(na_schema, [non_strict]),
-    meck:expect(na_schema, table, fun() -> <<"items">> end),
-    meck:expect(na_schema, fields, fun() ->
+    stunt:new(na_schema, [non_strict]),
+    stunt:expect(na_schema, table, fun() -> <<"items">> end),
+    stunt:expect(na_schema, fields, fun() ->
         [#kura_field{name = id, type = id, primary_key = true}]
     end),
     State = cols(kura_schema_diff:build_desired_state([na_schema])),
     [Col] = maps:get(<<"items">>, State),
     ?assertEqual(undefined, Col#kura_column.references),
-    meck:unload(na_schema).
+    stunt:unload(na_schema).
 
 build_desired_state_target_schema_unavailable_test() ->
-    meck:new(ts_post, [non_strict]),
-    meck:expect(ts_post, table, fun() -> <<"posts">> end),
-    meck:expect(ts_post, fields, fun() ->
+    stunt:new(ts_post, [non_strict]),
+    stunt:expect(ts_post, table, fun() -> <<"posts">> end),
+    stunt:expect(ts_post, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = user_id, type = integer}
         ]
     end),
-    meck:expect(ts_post, associations, fun() ->
+    stunt:expect(ts_post, associations, fun() ->
         [
             #kura_assoc{
                 name = user, type = belongs_to, schema = nonexistent_schema, foreign_key = user_id
@@ -683,7 +683,7 @@ build_desired_state_target_schema_unavailable_test() ->
         {kura_schema_diff, {assoc_target_not_loadable, ts_post, user, nonexistent_schema, nofile}},
         kura_schema_diff:build_desired_state([ts_post])
     ),
-    meck:unload(ts_post).
+    stunt:unload(ts_post).
 
 %%====================================================================
 %% Integration: build_db_state + build_desired_state + diff
@@ -691,9 +691,9 @@ build_desired_state_target_schema_unavailable_test() ->
 
 full_roundtrip_new_schema_test() ->
     %% No migrations, one schema → create_table
-    meck:new(rt_schema, [non_strict]),
-    meck:expect(rt_schema, table, fun() -> <<"items">> end),
-    meck:expect(rt_schema, fields, fun() ->
+    stunt:new(rt_schema, [non_strict]),
+    stunt:expect(rt_schema, table, fun() -> <<"items">> end),
+    stunt:expect(rt_schema, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true, nullable = false},
             #kura_field{name = title, type = string, nullable = false}
@@ -704,13 +704,13 @@ full_roundtrip_new_schema_test() ->
     {Up, Down} = kura_schema_diff:diff(DbState, DesiredState),
     ?assertMatch([{create_table, <<"items">>, [_, _]}], Up),
     ?assertMatch([{drop_table, <<"items">>}], Down),
-    meck:unload(rt_schema).
+    stunt:unload(rt_schema).
 
 full_roundtrip_schema_matches_migrations_test() ->
     %% Schema matches existing migrations → no diff
-    meck:new(rt_mig, [non_strict]),
-    meck:new(rt_schema2, [non_strict]),
-    meck:expect(rt_mig, up, fun() ->
+    stunt:new(rt_mig, [non_strict]),
+    stunt:new(rt_schema2, [non_strict]),
+    stunt:expect(rt_mig, up, fun() ->
         [
             {create_table, <<"items">>, [
                 #kura_column{name = id, type = id, primary_key = true, nullable = false},
@@ -718,8 +718,8 @@ full_roundtrip_schema_matches_migrations_test() ->
             ]}
         ]
     end),
-    meck:expect(rt_schema2, table, fun() -> <<"items">> end),
-    meck:expect(rt_schema2, fields, fun() ->
+    stunt:expect(rt_schema2, table, fun() -> <<"items">> end),
+    stunt:expect(rt_schema2, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true, nullable = false},
             #kura_field{name = title, type = string, nullable = false}
@@ -728,21 +728,21 @@ full_roundtrip_schema_matches_migrations_test() ->
     DbState = kura_schema_diff:build_db_state([rt_mig]),
     DesiredState = kura_schema_diff:build_desired_state([rt_schema2]),
     ?assertEqual({[], []}, kura_schema_diff:diff(DbState, DesiredState)),
-    meck:unload([rt_mig, rt_schema2]).
+    stunt:unload([rt_mig, rt_schema2]).
 
 full_roundtrip_add_field_test() ->
     %% Migration creates table, schema adds a field → alter_table add_column
-    meck:new(rt_mig2, [non_strict]),
-    meck:new(rt_schema3, [non_strict]),
-    meck:expect(rt_mig2, up, fun() ->
+    stunt:new(rt_mig2, [non_strict]),
+    stunt:new(rt_schema3, [non_strict]),
+    stunt:expect(rt_mig2, up, fun() ->
         [
             {create_table, <<"items">>, [
                 #kura_column{name = id, type = id}
             ]}
         ]
     end),
-    meck:expect(rt_schema3, table, fun() -> <<"items">> end),
-    meck:expect(rt_schema3, fields, fun() ->
+    stunt:expect(rt_schema3, table, fun() -> <<"items">> end),
+    stunt:expect(rt_schema3, fields, fun() ->
         [
             #kura_field{name = id, type = id},
             #kura_field{name = desc, type = text}
@@ -755,15 +755,15 @@ full_roundtrip_add_field_test() ->
         [{alter_table, <<"items">>, [{add_column, #kura_column{name = desc, type = text}}]}], Up
     ),
     ?assertMatch([{alter_table, <<"items">>, [{drop_column, desc}]}], Down),
-    meck:unload([rt_mig2, rt_schema3]).
+    stunt:unload([rt_mig2, rt_schema3]).
 
 %%====================================================================
 %% Index tests
 %%====================================================================
 
 build_db_state_tracks_indexes_test() ->
-    meck:new(m_idx2, [non_strict]),
-    meck:expect(m_idx2, up, fun() ->
+    stunt:new(m_idx2, [non_strict]),
+    stunt:expect(m_idx2, up, fun() ->
         [
             {create_table, <<"users">>, [
                 #kura_column{name = id, type = id},
@@ -775,11 +775,11 @@ build_db_state_tracks_indexes_test() ->
     State = kura_schema_diff:build_db_state([m_idx2]),
     IdxState = idxs(State),
     ?assertEqual([{[email], #{unique => true}}], maps:get(<<"users">>, IdxState)),
-    meck:unload(m_idx2).
+    stunt:unload(m_idx2).
 
 build_db_state_tracks_5tuple_indexes_test() ->
-    meck:new(m_idx5, [non_strict]),
-    meck:expect(m_idx5, up, fun() ->
+    stunt:new(m_idx5, [non_strict]),
+    stunt:expect(m_idx5, up, fun() ->
         [
             {create_table, <<"t">>, [#kura_column{name = id, type = id}]},
             {create_index, <<"t_id_index">>, <<"t">>, [id], [unique]}
@@ -789,30 +789,30 @@ build_db_state_tracks_5tuple_indexes_test() ->
     IdxState = idxs(State),
     %% The explicit name is kept: drop_index names the index, not its columns.
     ?assertEqual([{[id], #{unique => true, name => ~"t_id_index"}}], maps:get(~"t", IdxState)),
-    meck:unload(m_idx5).
+    stunt:unload(m_idx5).
 
 build_db_state_drop_index_test() ->
-    meck:new(m_idx_create, [non_strict]),
-    meck:new(m_idx_drop, [non_strict]),
-    meck:expect(m_idx_create, up, fun() ->
+    stunt:new(m_idx_create, [non_strict]),
+    stunt:new(m_idx_drop, [non_strict]),
+    stunt:expect(m_idx_create, up, fun() ->
         [
             {create_table, <<"t">>, [#kura_column{name = id, type = id}]},
             {create_index, <<"t">>, [id], #{unique => true}}
         ]
     end),
-    meck:expect(m_idx_drop, up, fun() ->
+    stunt:expect(m_idx_drop, up, fun() ->
         [{drop_index, <<"t_id_index">>}]
     end),
     State = kura_schema_diff:build_db_state([m_idx_create, m_idx_drop]),
     ?assertEqual([], maps:get(<<"t">>, idxs(State), [])),
-    meck:unload([m_idx_create, m_idx_drop]).
+    stunt:unload([m_idx_create, m_idx_drop]).
 
 build_db_state_drop_column_drops_covering_indexes_test() ->
     %% Taure/kura#160: Postgres drops the index with the column, so replaying
     %% history must too, or the next compile emits a drop_index that 42704s.
-    meck:new(m_dci_create, [non_strict]),
-    meck:new(m_dci_drop, [non_strict]),
-    meck:expect(m_dci_create, up, fun() ->
+    stunt:new(m_dci_create, [non_strict]),
+    stunt:new(m_dci_drop, [non_strict]),
+    stunt:expect(m_dci_create, up, fun() ->
         [
             {create_table, ~"t", [
                 #kura_column{name = id, type = id},
@@ -824,39 +824,39 @@ build_db_state_drop_column_drops_covering_indexes_test() ->
             {create_index, ~"t", [name], #{}}
         ]
     end),
-    meck:expect(m_dci_drop, up, fun() ->
+    stunt:expect(m_dci_drop, up, fun() ->
         [{alter_table, ~"t", [{drop_column, email}]}]
     end),
     State = kura_schema_diff:build_db_state([m_dci_create, m_dci_drop]),
     ?assertEqual([{[name], #{}}], maps:get(~"t", idxs(State))),
-    meck:unload([m_dci_create, m_dci_drop]).
+    stunt:unload([m_dci_create, m_dci_drop]).
 
 build_desired_state_extracts_indexes_test() ->
-    meck:new(idx_schema, [non_strict]),
-    meck:expect(idx_schema, table, fun() -> <<"users">> end),
-    meck:expect(idx_schema, fields, fun() ->
+    stunt:new(idx_schema, [non_strict]),
+    stunt:expect(idx_schema, table, fun() -> <<"users">> end),
+    stunt:expect(idx_schema, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = email, type = string}
         ]
     end),
-    meck:expect(idx_schema, indexes, fun() ->
+    stunt:expect(idx_schema, indexes, fun() ->
         [{[email], #{unique => true}}, {[id], #{}}]
     end),
     State = kura_schema_diff:build_desired_state([idx_schema]),
     IdxState = idxs(State),
     ?assertEqual([{[email], #{unique => true}}, {[id], #{}}], maps:get(<<"users">>, IdxState)),
-    meck:unload(idx_schema).
+    stunt:unload(idx_schema).
 
 build_desired_state_no_indexes_callback_test() ->
-    meck:new(no_idx_schema, [non_strict]),
-    meck:expect(no_idx_schema, table, fun() -> <<"t">> end),
-    meck:expect(no_idx_schema, fields, fun() ->
+    stunt:new(no_idx_schema, [non_strict]),
+    stunt:expect(no_idx_schema, table, fun() -> <<"t">> end),
+    stunt:expect(no_idx_schema, fields, fun() ->
         [#kura_field{name = id, type = id}]
     end),
     State = kura_schema_diff:build_desired_state([no_idx_schema]),
     ?assertEqual([], maps:get(<<"t">>, idxs(State))),
-    meck:unload(no_idx_schema).
+    stunt:unload(no_idx_schema).
 
 diff_new_index_test() ->
     Db = #{columns => #{<<"t">> => [#kura_column{name = id, type = id}]}, indexes => #{}},
@@ -945,17 +945,17 @@ diff_index_opts_change_drops_before_create_test() ->
     ?assertEqual([{drop_index, ~"t_e_index"}, {create_index, ~"t", [e], #{}}], Down).
 
 build_desired_state_index_on_unknown_column_aborts_test() ->
-    meck:new(idx_unknown_schema, [non_strict]),
-    meck:expect(idx_unknown_schema, table, fun() -> ~"t" end),
-    meck:expect(idx_unknown_schema, fields, fun() ->
+    stunt:new(idx_unknown_schema, [non_strict]),
+    stunt:expect(idx_unknown_schema, table, fun() -> ~"t" end),
+    stunt:expect(idx_unknown_schema, fields, fun() ->
         [#kura_field{name = id, type = id, primary_key = true}]
     end),
-    meck:expect(idx_unknown_schema, indexes, fun() -> [{[gone], #{}}] end),
+    stunt:expect(idx_unknown_schema, indexes, fun() -> [{[gone], #{}}] end),
     ?assertError(
         {kura_schema_diff, {index_unknown_column, idx_unknown_schema, gone}},
         kura_schema_diff:build_desired_state([idx_unknown_schema])
     ),
-    meck:unload(idx_unknown_schema).
+    stunt:unload(idx_unknown_schema).
 
 diff_no_index_changes_test() ->
     Db = #{
@@ -969,15 +969,15 @@ diff_no_index_changes_test() ->
     ?assertEqual({[], []}, kura_schema_diff:diff(Db, Desired)).
 
 diff_new_table_with_indexes_test() ->
-    meck:new(new_idx_schema, [non_strict]),
-    meck:expect(new_idx_schema, table, fun() -> <<"users">> end),
-    meck:expect(new_idx_schema, fields, fun() ->
+    stunt:new(new_idx_schema, [non_strict]),
+    stunt:expect(new_idx_schema, table, fun() -> <<"users">> end),
+    stunt:expect(new_idx_schema, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = email, type = string}
         ]
     end),
-    meck:expect(new_idx_schema, indexes, fun() ->
+    stunt:expect(new_idx_schema, indexes, fun() ->
         [{[email], #{unique => true}}]
     end),
     DbState = kura_schema_diff:build_db_state([]),
@@ -1021,15 +1021,15 @@ diff_new_table_with_indexes_test() ->
             Down
         )
     ),
-    meck:unload(new_idx_schema).
+    stunt:unload(new_idx_schema).
 
 diff_new_table_index_down_is_only_the_drop_table_test() ->
     %% Taure/rebar3_kura#43: two tables, each with two indexes, one of
     %% them unique and used as an ON CONFLICT target - the shape the
     %% first asobi extension generated, whose down/0 could not run.
-    meck:new(quests_schema, [non_strict]),
-    meck:expect(quests_schema, table, fun() -> <<"quests">> end),
-    meck:expect(quests_schema, fields, fun() ->
+    stunt:new(quests_schema, [non_strict]),
+    stunt:expect(quests_schema, table, fun() -> <<"quests">> end),
+    stunt:expect(quests_schema, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = quest_key, type = string, nullable = false},
@@ -1037,12 +1037,12 @@ diff_new_table_index_down_is_only_the_drop_table_test() ->
             #kura_field{name = active, type = boolean, nullable = false}
         ]
     end),
-    meck:expect(quests_schema, indexes, fun() ->
+    stunt:expect(quests_schema, indexes, fun() ->
         [{[quest_key], #{unique => true}}, {[counter, active], #{}}]
     end),
-    meck:new(progress_schema, [non_strict]),
-    meck:expect(progress_schema, table, fun() -> <<"quest_progress">> end),
-    meck:expect(progress_schema, fields, fun() ->
+    stunt:new(progress_schema, [non_strict]),
+    stunt:expect(progress_schema, table, fun() -> <<"quest_progress">> end),
+    stunt:expect(progress_schema, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = player_id, type = uuid, nullable = false},
@@ -1051,7 +1051,7 @@ diff_new_table_index_down_is_only_the_drop_table_test() ->
             #kura_field{name = completed_at, type = utc_datetime}
         ]
     end),
-    meck:expect(progress_schema, indexes, fun() ->
+    stunt:expect(progress_schema, indexes, fun() ->
         [
             {[player_id, quest_id, period_key], #{unique => true}},
             {[player_id, completed_at], #{}}
@@ -1073,7 +1073,7 @@ diff_new_table_index_down_is_only_the_drop_table_test() ->
         Down
     ),
 
-    meck:unload([quests_schema, progress_schema]).
+    stunt:unload([quests_schema, progress_schema]).
 
 %%====================================================================
 %% Regression: schema declares an index that no migration creates
@@ -1097,8 +1097,8 @@ diff_new_table_index_down_is_only_the_drop_table_test() ->
 diff_schema_declares_index_missing_from_migration_test() ->
     %% The classic asobi case: zone_snapshots table created without
     %% the unique index that the schema declares.
-    meck:new(m_create_zs, [non_strict]),
-    meck:expect(m_create_zs, up, fun() ->
+    stunt:new(m_create_zs, [non_strict]),
+    stunt:expect(m_create_zs, up, fun() ->
         [
             {create_table, <<"zone_snapshots">>, [
                 #kura_column{name = id, type = uuid, primary_key = true},
@@ -1108,9 +1108,9 @@ diff_schema_declares_index_missing_from_migration_test() ->
             ]}
         ]
     end),
-    meck:new(zs_schema, [non_strict]),
-    meck:expect(zs_schema, table, fun() -> <<"zone_snapshots">> end),
-    meck:expect(zs_schema, fields, fun() ->
+    stunt:new(zs_schema, [non_strict]),
+    stunt:expect(zs_schema, table, fun() -> <<"zone_snapshots">> end),
+    stunt:expect(zs_schema, fields, fun() ->
         [
             #kura_field{name = id, type = uuid, primary_key = true},
             #kura_field{name = world_id, type = uuid, nullable = false},
@@ -1118,7 +1118,7 @@ diff_schema_declares_index_missing_from_migration_test() ->
             #kura_field{name = zone_y, type = integer, nullable = false}
         ]
     end),
-    meck:expect(zs_schema, indexes, fun() ->
+    stunt:expect(zs_schema, indexes, fun() ->
         [{[world_id, zone_x, zone_y], #{unique => true}}]
     end),
 
@@ -1147,14 +1147,14 @@ diff_schema_declares_index_missing_from_migration_test() ->
         Down
     ),
 
-    meck:unload([m_create_zs, zs_schema]).
+    stunt:unload([m_create_zs, zs_schema]).
 
 diff_schema_declares_multiple_indexes_missing_test() ->
     %% Two declared indexes, neither in any migration. Both must
     %% appear in the up diff and both must have matching drops in the
     %% down diff.
-    meck:new(m_create_users, [non_strict]),
-    meck:expect(m_create_users, up, fun() ->
+    stunt:new(m_create_users, [non_strict]),
+    stunt:expect(m_create_users, up, fun() ->
         [
             {create_table, <<"users">>, [
                 #kura_column{name = id, type = id, primary_key = true},
@@ -1163,16 +1163,16 @@ diff_schema_declares_multiple_indexes_missing_test() ->
             ]}
         ]
     end),
-    meck:new(users_schema, [non_strict]),
-    meck:expect(users_schema, table, fun() -> <<"users">> end),
-    meck:expect(users_schema, fields, fun() ->
+    stunt:new(users_schema, [non_strict]),
+    stunt:expect(users_schema, table, fun() -> <<"users">> end),
+    stunt:expect(users_schema, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = email, type = string, nullable = false},
             #kura_field{name = username, type = string, nullable = false}
         ]
     end),
-    meck:expect(users_schema, indexes, fun() ->
+    stunt:expect(users_schema, indexes, fun() ->
         [
             {[email], #{unique => true}},
             {[username], #{unique => true}}
@@ -1204,14 +1204,14 @@ diff_schema_declares_multiple_indexes_missing_test() ->
         )
     ),
 
-    meck:unload([m_create_users, users_schema]).
+    stunt:unload([m_create_users, users_schema]).
 
 diff_schema_declares_mixed_existing_and_missing_indexes_test() ->
     %% One index already in migrations, one declared but missing. Only
     %% the missing one is emitted — the existing one must NOT be
     %% re-created (regression bait for the diff function double-counting).
-    meck:new(m_create_orders, [non_strict]),
-    meck:expect(m_create_orders, up, fun() ->
+    stunt:new(m_create_orders, [non_strict]),
+    stunt:expect(m_create_orders, up, fun() ->
         [
             {create_table, <<"orders">>, [
                 #kura_column{name = id, type = id, primary_key = true},
@@ -1221,16 +1221,16 @@ diff_schema_declares_mixed_existing_and_missing_indexes_test() ->
             {create_index, <<"orders">>, [customer_id], #{}}
         ]
     end),
-    meck:new(orders_schema, [non_strict]),
-    meck:expect(orders_schema, table, fun() -> <<"orders">> end),
-    meck:expect(orders_schema, fields, fun() ->
+    stunt:new(orders_schema, [non_strict]),
+    stunt:expect(orders_schema, table, fun() -> <<"orders">> end),
+    stunt:expect(orders_schema, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = customer_id, type = id, nullable = false},
             #kura_field{name = status, type = string, nullable = false}
         ]
     end),
-    meck:expect(orders_schema, indexes, fun() ->
+    stunt:expect(orders_schema, indexes, fun() ->
         [
             {[customer_id], #{}},
             {[status], #{}}
@@ -1255,7 +1255,7 @@ diff_schema_declares_mixed_existing_and_missing_indexes_test() ->
         )
     ),
 
-    meck:unload([m_create_orders, orders_schema]).
+    stunt:unload([m_create_orders, orders_schema]).
 
 diff_schema_idempotent_after_index_migration_replay_test() ->
     %% After the generator emits a create_index op and that op is
@@ -1263,8 +1263,8 @@ diff_schema_idempotent_after_index_migration_replay_test() ->
     %% This is the idempotency property the user actually observes —
     %% if it fails the user sees `kura compile` re-emit the same
     %% migration on every run.
-    meck:new(m_create_pets, [non_strict]),
-    meck:expect(m_create_pets, up, fun() ->
+    stunt:new(m_create_pets, [non_strict]),
+    stunt:expect(m_create_pets, up, fun() ->
         [
             {create_table, <<"pets">>, [
                 #kura_column{name = id, type = id, primary_key = true},
@@ -1273,19 +1273,19 @@ diff_schema_idempotent_after_index_migration_replay_test() ->
         ]
     end),
     %% Simulate the migration the generator would emit.
-    meck:new(m_add_index_pets_owner, [non_strict]),
-    meck:expect(m_add_index_pets_owner, up, fun() ->
+    stunt:new(m_add_index_pets_owner, [non_strict]),
+    stunt:expect(m_add_index_pets_owner, up, fun() ->
         [{create_index, <<"pets">>, [owner_id], #{}}]
     end),
-    meck:new(pets_schema, [non_strict]),
-    meck:expect(pets_schema, table, fun() -> <<"pets">> end),
-    meck:expect(pets_schema, fields, fun() ->
+    stunt:new(pets_schema, [non_strict]),
+    stunt:expect(pets_schema, table, fun() -> <<"pets">> end),
+    stunt:expect(pets_schema, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = owner_id, type = id, nullable = false}
         ]
     end),
-    meck:expect(pets_schema, indexes, fun() ->
+    stunt:expect(pets_schema, indexes, fun() ->
         [{[owner_id], #{}}]
     end),
 
@@ -1299,7 +1299,7 @@ diff_schema_idempotent_after_index_migration_replay_test() ->
     DbAfter = kura_schema_diff:build_db_state([m_create_pets, m_add_index_pets_owner]),
     ?assertEqual({[], []}, kura_schema_diff:diff(DbAfter, Desired)),
 
-    meck:unload([m_create_pets, m_add_index_pets_owner, pets_schema]).
+    stunt:unload([m_create_pets, m_add_index_pets_owner, pets_schema]).
 
 diff_schema_index_column_order_is_preserved_test() ->
     %% B-tree indexes on (a, b) and (b, a) are different — they serve
@@ -1311,8 +1311,8 @@ diff_schema_index_column_order_is_preserved_test() ->
     %% but a schema declaring `[zone_y, zone_x, world_id]` would have
     %% had its index renamed and broken the `on_conflict` clause that
     %% references the original constraint name.
-    meck:new(m_create_t, [non_strict]),
-    meck:expect(m_create_t, up, fun() ->
+    stunt:new(m_create_t, [non_strict]),
+    stunt:expect(m_create_t, up, fun() ->
         [
             {create_table, <<"t">>, [
                 #kura_column{name = a, type = string},
@@ -1320,15 +1320,15 @@ diff_schema_index_column_order_is_preserved_test() ->
             ]}
         ]
     end),
-    meck:new(t_schema_ba, [non_strict]),
-    meck:expect(t_schema_ba, table, fun() -> <<"t">> end),
-    meck:expect(t_schema_ba, fields, fun() ->
+    stunt:new(t_schema_ba, [non_strict]),
+    stunt:expect(t_schema_ba, table, fun() -> <<"t">> end),
+    stunt:expect(t_schema_ba, fields, fun() ->
         [
             #kura_field{name = a, type = string},
             #kura_field{name = b, type = string}
         ]
     end),
-    meck:expect(t_schema_ba, indexes, fun() ->
+    stunt:expect(t_schema_ba, indexes, fun() ->
         [{[b, a], #{}}]
     end),
 
@@ -1340,15 +1340,15 @@ diff_schema_index_column_order_is_preserved_test() ->
     ?assertMatch([{create_index, <<"t">>, [b, a], _}], Up),
     ?assertMatch([{drop_index, <<"t_b_a_index">>}], Down),
 
-    meck:unload([m_create_t, t_schema_ba]).
+    stunt:unload([m_create_t, t_schema_ba]).
 
 diff_schema_index_column_order_change_is_a_diff_test() ->
     %% Symmetric guarantee: if a migration created index `(a, b)` and
     %% the schema now declares `(b, a)`, the diff must emit BOTH a
     %% drop (of the old) and a create (of the new). A regression that
     %% silently treated those as equal would mask a real schema change.
-    meck:new(m_create_t2, [non_strict]),
-    meck:expect(m_create_t2, up, fun() ->
+    stunt:new(m_create_t2, [non_strict]),
+    stunt:expect(m_create_t2, up, fun() ->
         [
             {create_table, <<"t">>, [
                 #kura_column{name = a, type = string},
@@ -1357,15 +1357,15 @@ diff_schema_index_column_order_change_is_a_diff_test() ->
             {create_index, <<"t">>, [a, b], #{}}
         ]
     end),
-    meck:new(t_schema_ba2, [non_strict]),
-    meck:expect(t_schema_ba2, table, fun() -> <<"t">> end),
-    meck:expect(t_schema_ba2, fields, fun() ->
+    stunt:new(t_schema_ba2, [non_strict]),
+    stunt:expect(t_schema_ba2, table, fun() -> <<"t">> end),
+    stunt:expect(t_schema_ba2, fields, fun() ->
         [
             #kura_field{name = a, type = string},
             #kura_field{name = b, type = string}
         ]
     end),
-    meck:expect(t_schema_ba2, indexes, fun() ->
+    stunt:expect(t_schema_ba2, indexes, fun() ->
         [{[b, a], #{}}]
     end),
 
@@ -1390,12 +1390,12 @@ diff_schema_index_column_order_change_is_a_diff_test() ->
     ?assert(HasDrop),
     ?assert(HasCreate),
 
-    meck:unload([m_create_t2, t_schema_ba2]).
+    stunt:unload([m_create_t2, t_schema_ba2]).
 
 diff_schema_index_with_multi_column_keys_test() ->
     %% Multi-column composite indexes round-trip through the diff.
-    meck:new(m_create_logs, [non_strict]),
-    meck:expect(m_create_logs, up, fun() ->
+    stunt:new(m_create_logs, [non_strict]),
+    stunt:expect(m_create_logs, up, fun() ->
         [
             {create_table, <<"logs">>, [
                 #kura_column{name = id, type = id, primary_key = true},
@@ -1404,16 +1404,16 @@ diff_schema_index_with_multi_column_keys_test() ->
             ]}
         ]
     end),
-    meck:new(logs_schema, [non_strict]),
-    meck:expect(logs_schema, table, fun() -> <<"logs">> end),
-    meck:expect(logs_schema, fields, fun() ->
+    stunt:new(logs_schema, [non_strict]),
+    stunt:expect(logs_schema, table, fun() -> <<"logs">> end),
+    stunt:expect(logs_schema, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = tenant_id, type = id, nullable = false},
             #kura_field{name = created_at, type = utc_datetime, nullable = false}
         ]
     end),
-    meck:expect(logs_schema, indexes, fun() ->
+    stunt:expect(logs_schema, indexes, fun() ->
         [{[tenant_id, created_at], #{}}]
     end),
 
@@ -1431,7 +1431,7 @@ diff_schema_index_with_multi_column_keys_test() ->
         Down
     ),
 
-    meck:unload([m_create_logs, logs_schema]).
+    stunt:unload([m_create_logs, logs_schema]).
 
 %%====================================================================
 %% Helpers
@@ -1471,12 +1471,12 @@ apply_alter_ops_ext([{modify_column, Name, Type} | Rest], Cols) ->
 
 replay(Ops) ->
     Mod = list_to_atom("m_replay_" ++ integer_to_list(erlang:unique_integer([positive]))),
-    meck:new(Mod, [non_strict]),
-    meck:expect(Mod, up, fun() -> Ops end),
+    stunt:new(Mod, [non_strict]),
+    stunt:expect(Mod, up, fun() -> Ops end),
     try
         kura_schema_diff:build_db_state([Mod])
     after
-        meck:unload(Mod)
+        stunt:unload(Mod)
     end.
 
 col(State, Table, Name) ->
@@ -2650,10 +2650,10 @@ eval_snippet(Snippet) ->
 %%====================================================================
 
 keyed_schema(Mod, Key, Fields) ->
-    meck:new(Mod, [non_strict]),
-    meck:expect(Mod, table, fun() -> ~"memberships" end),
-    meck:expect(Mod, fields, fun() -> Fields end),
-    meck:expect(Mod, key, fun() -> Key end),
+    stunt:new(Mod, [non_strict]),
+    stunt:expect(Mod, table, fun() -> ~"memberships" end),
+    stunt:expect(Mod, fields, fun() -> Fields end),
+    stunt:expect(Mod, key, fun() -> Key end),
     Mod.
 
 membership_fields() ->
@@ -2686,7 +2686,7 @@ desired_state_takes_a_composite_key_from_key_0_test() ->
         ?assertEqual([{drop_table, ~"memberships"}], Down),
         ?assertEqual({[], []}, kura_schema_diff:diff(replay(Up), Desired))
     after
-        meck:unload(Mod)
+        stunt:unload(Mod)
     end.
 
 desired_state_keeps_the_key_0_order_test() ->
@@ -2695,7 +2695,7 @@ desired_state_keeps_the_key_0_order_test() ->
         {Up, _} = kura_schema_diff:diff(#{}, kura_schema_diff:build_desired_state([Mod])),
         ?assertMatch([{create_table, _, _, [{primary_key, [user_id, org_id]}]}], Up)
     after
-        meck:unload(Mod)
+        stunt:unload(Mod)
     end.
 
 desired_state_key_0_wins_over_primary_key_flags_test() ->
@@ -2711,7 +2711,7 @@ desired_state_key_0_wins_over_primary_key_flags_test() ->
         ]),
         ?assertEqual({[], []}, kura_schema_diff:diff(Db, Desired))
     after
-        meck:unload(Mod)
+        stunt:unload(Mod)
     end.
 
 desired_state_takes_a_single_key_from_key_0_test() ->
@@ -2727,7 +2727,7 @@ desired_state_takes_a_single_key_from_key_0_test() ->
             Up
         )
     after
-        meck:unload(Mod)
+        stunt:unload(Mod)
     end.
 
 desired_state_refuses_a_key_naming_no_field_test() ->
@@ -2747,7 +2747,7 @@ desired_state_refuses_a_key_naming_no_field_test() ->
             )
         )
     after
-        meck:unload(Mod)
+        stunt:unload(Mod)
     end.
 
 diff_reference_cycle_names_only_tables_in_a_cycle_test() ->
@@ -2810,11 +2810,11 @@ desired_state_sees_a_key_0_redefined_in_the_same_vm_test() ->
     try
         First = kura_schema_diff:build_desired_state([Mod]),
         ?assertEqual(#{~"memberships" => [org_id, user_id]}, maps:get(keys, First)),
-        meck:expect(Mod, key, fun() -> [user_id] end),
+        stunt:expect(Mod, key, fun() -> [user_id] end),
         Second = kura_schema_diff:build_desired_state([Mod]),
         ?assertEqual(#{~"memberships" => [user_id]}, maps:get(keys, Second))
     after
-        meck:unload(Mod)
+        stunt:unload(Mod)
     end.
 
 %%====================================================================
@@ -3001,29 +3001,29 @@ build_desired_state_refuses_an_invalid_index_name_test_() ->
     ].
 
 assert_invalid_index_name(Name) ->
-    meck:new(idx_bad_name_schema, [non_strict]),
+    stunt:new(idx_bad_name_schema, [non_strict]),
     try
-        meck:expect(idx_bad_name_schema, table, fun() -> ~"m" end),
-        meck:expect(idx_bad_name_schema, fields, fun() ->
+        stunt:expect(idx_bad_name_schema, table, fun() -> ~"m" end),
+        stunt:expect(idx_bad_name_schema, fields, fun() ->
             [#kura_field{name = e, type = string}]
         end),
-        meck:expect(idx_bad_name_schema, indexes, fun() -> [{[e], #{name => Name}}] end),
+        stunt:expect(idx_bad_name_schema, indexes, fun() -> [{[e], #{name => Name}}] end),
         ?assertError(
             {kura_schema_diff, {invalid_index_name, idx_bad_name_schema, Name}},
             kura_schema_diff:build_desired_state([idx_bad_name_schema])
         )
     after
-        meck:unload(idx_bad_name_schema)
+        stunt:unload(idx_bad_name_schema)
     end.
 
 build_desired_state_accepts_a_named_index_in_list_form_test() ->
-    meck:new(idx_list_name_schema, [non_strict]),
+    stunt:new(idx_list_name_schema, [non_strict]),
     try
-        meck:expect(idx_list_name_schema, table, fun() -> ~"m" end),
-        meck:expect(idx_list_name_schema, fields, fun() ->
+        stunt:expect(idx_list_name_schema, table, fun() -> ~"m" end),
+        stunt:expect(idx_list_name_schema, fields, fun() ->
             [#kura_field{name = e, type = string}]
         end),
-        meck:expect(idx_list_name_schema, indexes, fun() ->
+        stunt:expect(idx_list_name_schema, indexes, fun() ->
             [{[e], [unique, {name, ~"m_e_key"}]}, {[e], [{name, ""}]}]
         end),
         ?assertError(
@@ -3031,7 +3031,7 @@ build_desired_state_accepts_a_named_index_in_list_form_test() ->
             kura_schema_diff:build_desired_state([idx_list_name_schema])
         )
     after
-        meck:unload(idx_list_name_schema)
+        stunt:unload(idx_list_name_schema)
     end.
 
 format_error_invalid_index_name_test() ->
@@ -3130,12 +3130,12 @@ replay_5_tuple_concurrently_is_kept_test() ->
     ).
 
 index_schema(Mod, Table, Indexes) ->
-    meck:new(Mod, [non_strict]),
-    meck:expect(Mod, table, fun() -> Table end),
-    meck:expect(Mod, fields, fun() ->
+    stunt:new(Mod, [non_strict]),
+    stunt:expect(Mod, table, fun() -> Table end),
+    stunt:expect(Mod, fields, fun() ->
         [#kura_field{name = e, type = string}, #kura_field{name = f, type = string}]
     end),
-    meck:expect(Mod, indexes, fun() -> Indexes end).
+    stunt:expect(Mod, indexes, fun() -> Indexes end).
 
 desired_index_state(Schemas) ->
     Mods = [Mod || {Mod, _, _} <- Schemas],
@@ -3143,7 +3143,7 @@ desired_index_state(Schemas) ->
         [index_schema(Mod, Table, Indexes) || {Mod, Table, Indexes} <- Schemas],
         kura_schema_diff:build_desired_state(Mods)
     after
-        [meck:unload(Mod) || Mod <- Mods]
+        [stunt:unload(Mod) || Mod <- Mods]
     end.
 
 build_desired_state_accepts_index_names_of_1_to_63_bytes_test() ->
@@ -3234,12 +3234,12 @@ diff_unnamed_index_keeps_the_generated_name_over_an_alike_one_test() ->
 %%====================================================================
 
 replayed(Mods) ->
-    [meck:new(M, [non_strict]) || {M, _} <- Mods],
-    [meck:expect(M, up, fun() -> Ops end) || {M, Ops} <- Mods],
+    [stunt:new(M, [non_strict]) || {M, _} <- Mods],
+    [stunt:expect(M, up, fun() -> Ops end) || {M, Ops} <- Mods],
     try
         kura_schema_diff:build_db_state([M || {M, _} <- Mods])
     after
-        meck:unload([M || {M, _} <- Mods])
+        stunt:unload([M || {M, _} <- Mods])
     end.
 
 replayed(Mod, Ops) ->

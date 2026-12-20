@@ -8,7 +8,7 @@
 %%====================================================================
 
 renamed_test_() ->
-    {foreach, fun() -> ok end, fun(_) -> meck:unload() end, [
+    {foreach, fun() -> ok end, fun(_) -> stunt:unload() end, [
         fun renamed_field_creates_its_column/0,
         fun renamed_key_field_is_the_key_column/0,
         fun renamed_composite_key_names_its_columns/0,
@@ -57,7 +57,7 @@ renamed_composite_key_names_its_columns() ->
         #kura_field{name = team, type = integer, column = ~"team_id"},
         #kura_field{name = user, type = integer, column = ~"user_id"}
     ]),
-    meck:expect(col_members, key, fun() -> [team, user] end),
+    stunt:expect(col_members, key, fun() -> [team, user] end),
     ?assertMatch(
         [
             {create_table, ~"members",
@@ -76,7 +76,7 @@ renamed_foreign_key_field_carries_the_reference() ->
         #kura_field{name = id, type = id, primary_key = true},
         #kura_field{name = author_id, type = integer, column = ~"written_by"}
     ]),
-    meck:expect(col_posts, associations, fun() ->
+    stunt:expect(col_posts, associations, fun() ->
         [
             #kura_assoc{
                 name = author,
@@ -100,7 +100,7 @@ reference_names_the_column_of_a_renamed_target_key() ->
         #kura_field{name = id, type = id, primary_key = true},
         #kura_field{name = author_id, type = integer}
     ]),
-    meck:expect(col_posts, associations, fun() ->
+    stunt:expect(col_posts, associations, fun() ->
         [#kura_assoc{name = author, type = belongs_to, schema = col_users, foreign_key = author_id}]
     end),
     ?assertMatch(
@@ -116,7 +116,7 @@ reference_names_the_column_of_a_renamed_ref_target_key() ->
         #kura_field{name = id, type = id, primary_key = true},
         #kura_field{name = author, type = string, column = ~"author_login"}
     ]),
-    meck:expect(col_posts, associations, fun() ->
+    stunt:expect(col_posts, associations, fun() ->
         [
             #kura_assoc{
                 name = writer,
@@ -136,7 +136,7 @@ foreign_key_naming_no_field_still_aborts() ->
         #kura_field{name = id, type = id, primary_key = true},
         #kura_field{name = author_id, type = integer, column = ~"written_by"}
     ]),
-    meck:expect(col_posts, associations, fun() ->
+    stunt:expect(col_posts, associations, fun() ->
         [
             #kura_assoc{
                 name = author, type = belongs_to, schema = col_users, foreign_key = written_by
@@ -153,7 +153,7 @@ index_names_the_column() ->
         #kura_field{name = id, type = id, primary_key = true},
         #kura_field{name = email, type = string, column = ~"email_address"}
     ]),
-    meck:expect(col_users, indexes, fun() -> [{[email_address], #{unique => true}}] end),
+    stunt:expect(col_users, indexes, fun() -> [{[email_address], #{unique => true}}] end),
     ?assertMatch(
         [{create_table, ~"users", _}, {create_index, ~"users", [~"email_address"], _}],
         up([col_users])
@@ -164,7 +164,7 @@ index_naming_the_renamed_field_aborts() ->
         #kura_field{name = id, type = id, primary_key = true},
         #kura_field{name = email, type = string, column = ~"email_address"}
     ]),
-    meck:expect(col_users, indexes, fun() -> [{[email], #{unique => true}}] end),
+    stunt:expect(col_users, indexes, fun() -> [{[email], #{unique => true}}] end),
     ?assertError(
         {kura_schema_diff, {index_unknown_column, col_users, email}},
         kura_schema_diff:build_desired_state([col_users])
@@ -179,7 +179,7 @@ renamed_schema_settles_after_replay() ->
         #kura_field{name = id, type = id, primary_key = true},
         #kura_field{name = author_id, type = integer, column = ~"written_by"}
     ]),
-    meck:expect(col_posts, associations, fun() ->
+    stunt:expect(col_posts, associations, fun() ->
         [#kura_assoc{name = author, type = belongs_to, schema = col_users, foreign_key = author_id}]
     end),
     Desired = kura_schema_diff:build_desired_state([col_users, col_posts]),
@@ -194,7 +194,7 @@ renaming_a_column_is_an_add_and_a_drop() ->
         #kura_field{name = email, type = string}
     ]),
     Before = up([col_users]),
-    meck:expect(col_users, fields, fun() ->
+    stunt:expect(col_users, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = email, type = string, column = ~"email_address"}
@@ -225,7 +225,7 @@ renaming_a_column_is_an_add_and_a_drop() ->
 %% The three callbacks say how kura treats fields at run time. The columns
 %% are the ones fields/0 declares, whatever they return.
 callbacks_test_() ->
-    {foreach, fun() -> ok end, fun(_) -> meck:unload() end, [
+    {foreach, fun() -> ok end, fun(_) -> stunt:unload() end, [
         fun custom_timestamps_are_the_declared_fields/0,
         fun no_timestamps_adds_no_column/0,
         fun default_timestamp_fields_are_ordinary_columns/0,
@@ -239,7 +239,7 @@ custom_timestamps_are_the_declared_fields() ->
         #kura_field{name = created_at, type = utc_datetime, column = ~"created"},
         #kura_field{name = modified_at, type = utc_datetime}
     ]),
-    meck:expect(col_events, timestamps, fun() ->
+    stunt:expect(col_events, timestamps, fun() ->
         [{created_at, utc_datetime}, {modified_at, utc_datetime}]
     end),
     ?assertEqual([id, ~"created", modified_at], column_names(col_events, ~"events")).
@@ -249,7 +249,7 @@ no_timestamps_adds_no_column() ->
         #kura_field{name = id, type = id, primary_key = true},
         #kura_field{name = inserted_at, type = utc_datetime}
     ]),
-    meck:expect(col_events, timestamps, fun() -> [] end),
+    stunt:expect(col_events, timestamps, fun() -> [] end),
     ?assertEqual([id, inserted_at], column_names(col_events, ~"events")).
 
 default_timestamp_fields_are_ordinary_columns() ->
@@ -264,7 +264,7 @@ default_timestamp_fields_are_ordinary_columns() ->
 %% derives columns from fields/0 alone, so it has none to write for the entry.
 a_timestamp_that_is_not_a_field_adds_no_column() ->
     schema(col_events, ~"events", [#kura_field{name = id, type = id, primary_key = true}]),
-    meck:expect(col_events, timestamps, fun() -> [{created_at, utc_datetime}] end),
+    stunt:expect(col_events, timestamps, fun() -> [{created_at, utc_datetime}] end),
     ?assertEqual([id], column_names(col_events, ~"events")).
 
 redact_and_tenant_scoped_add_no_column() ->
@@ -273,8 +273,8 @@ redact_and_tenant_scoped_add_no_column() ->
         #kura_field{name = token, type = string}
     ]),
     Plain = up([col_events]),
-    meck:expect(col_events, redact, fun() -> [token] end),
-    meck:expect(col_events, tenant_scoped, fun() -> false end),
+    stunt:expect(col_events, redact, fun() -> [token] end),
+    stunt:expect(col_events, tenant_scoped, fun() -> false end),
     ?assertEqual(Plain, up([col_events])).
 
 %%====================================================================
@@ -282,9 +282,9 @@ redact_and_tenant_scoped_add_no_column() ->
 %%====================================================================
 
 schema(Mod, Table, Fields) ->
-    meck:new(Mod, [non_strict]),
-    meck:expect(Mod, table, fun() -> Table end),
-    meck:expect(Mod, fields, fun() -> Fields end).
+    stunt:new(Mod, [non_strict]),
+    stunt:expect(Mod, table, fun() -> Table end),
+    stunt:expect(Mod, fields, fun() -> Fields end).
 
 up(Mods) ->
     {Up, _Down} = kura_schema_diff:diff(#{}, kura_schema_diff:build_desired_state(Mods)),
@@ -304,10 +304,10 @@ replayed(Ops) ->
     Mod = list_to_atom(
         "m20260101000000_columns_" ++ integer_to_list(erlang:unique_integer([positive]))
     ),
-    meck:new(Mod, [non_strict]),
-    meck:expect(Mod, up, fun() -> Ops end),
+    stunt:new(Mod, [non_strict]),
+    stunt:expect(Mod, up, fun() -> Ops end),
     try
         kura_schema_diff:build_db_state([Mod])
     after
-        meck:unload(Mod)
+        stunt:unload(Mod)
     end.

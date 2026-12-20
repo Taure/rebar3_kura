@@ -8,22 +8,22 @@
 %%====================================================================
 
 mock_parent(Mod) ->
-    meck:new(Mod, [non_strict]),
-    meck:expect(Mod, table, fun() -> <<"users">> end),
-    meck:expect(Mod, fields, fun() ->
+    stunt:new(Mod, [non_strict]),
+    stunt:expect(Mod, table, fun() -> <<"users">> end),
+    stunt:expect(Mod, fields, fun() ->
         [#kura_field{name = id, type = id, primary_key = true}]
     end).
 
 mock_child(Mod, Assocs) ->
-    meck:new(Mod, [non_strict]),
-    meck:expect(Mod, table, fun() -> <<"posts">> end),
-    meck:expect(Mod, fields, fun() ->
+    stunt:new(Mod, [non_strict]),
+    stunt:expect(Mod, table, fun() -> <<"posts">> end),
+    stunt:expect(Mod, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = user_id, type = integer}
         ]
     end),
-    meck:expect(Mod, associations, fun() -> Assocs end).
+    stunt:expect(Mod, associations, fun() -> Assocs end).
 
 fk_column(ChildMod) ->
     Cols = maps:get(
@@ -40,7 +40,7 @@ assoc_without_on_delete_stays_no_action_test() ->
     Col = fk_column(fk_c1),
     ?assertEqual({<<"users">>, id}, Col#kura_column.references),
     ?assertEqual(no_action, Col#kura_column.on_delete),
-    meck:unload([fk_p1, fk_c1]).
+    stunt:unload([fk_p1, fk_c1]).
 
 assoc_on_delete_cascade_reaches_column_test() ->
     mock_parent(fk_p2),
@@ -54,7 +54,7 @@ assoc_on_delete_cascade_reaches_column_test() ->
         }
     ]),
     ?assertEqual(cascade, (fk_column(fk_c2))#kura_column.on_delete),
-    meck:unload([fk_p2, fk_c2]).
+    stunt:unload([fk_p2, fk_c2]).
 
 assoc_on_delete_set_null_reaches_column_test() ->
     mock_parent(fk_p3),
@@ -68,7 +68,7 @@ assoc_on_delete_set_null_reaches_column_test() ->
         }
     ]),
     ?assertEqual(set_null, (fk_column(fk_c3))#kura_column.on_delete),
-    meck:unload([fk_p3, fk_c3]).
+    stunt:unload([fk_p3, fk_c3]).
 
 assoc_on_delete_restrict_reaches_column_test() ->
     mock_parent(fk_p4),
@@ -82,7 +82,7 @@ assoc_on_delete_restrict_reaches_column_test() ->
         }
     ]),
     ?assertEqual(restrict, (fk_column(fk_c4))#kura_column.on_delete),
-    meck:unload([fk_p4, fk_c4]).
+    stunt:unload([fk_p4, fk_c4]).
 
 %% A ref-style association carries its target in #kura_ref{} and leaves
 %% `schema` undefined. The old resolver called undefined:table/0 and let the
@@ -100,7 +100,7 @@ assoc_ref_target_resolves_test() ->
     Col = fk_column(fk_c5),
     ?assertEqual({<<"users">>, id}, Col#kura_column.references),
     ?assertEqual(cascade, Col#kura_column.on_delete),
-    meck:unload([fk_p5, fk_c5]).
+    stunt:unload([fk_p5, fk_c5]).
 
 %% has_many owns no column, so it must not silently contribute one either.
 has_many_leaves_columns_alone_test() ->
@@ -108,7 +108,7 @@ has_many_leaves_columns_alone_test() ->
         #kura_assoc{name = comments, type = has_many, schema = fk_missing6, foreign_key = post_id}
     ]),
     ?assertEqual(undefined, (fk_column(fk_c6))#kura_column.references),
-    meck:unload(fk_c6).
+    stunt:unload(fk_c6).
 
 %%====================================================================
 %% Unresolvable targets abort by name instead of dropping the constraint
@@ -122,7 +122,7 @@ assoc_target_undeclared_aborts_test() ->
         {kura_schema_diff, {assoc_target_undeclared, fk_c7, user}},
         kura_schema_diff:build_desired_state([fk_c7])
     ),
-    meck:unload(fk_c7).
+    stunt:unload(fk_c7).
 
 assoc_target_not_loadable_aborts_test() ->
     mock_child(fk_c8, [
@@ -134,11 +134,11 @@ assoc_target_not_loadable_aborts_test() ->
         {kura_schema_diff, {assoc_target_not_loadable, fk_c8, user, fk_no_such_module, nofile}},
         kura_schema_diff:build_desired_state([fk_c8])
     ),
-    meck:unload(fk_c8).
+    stunt:unload(fk_c8).
 
 assoc_target_not_a_schema_aborts_test() ->
-    meck:new(fk_p9, [non_strict]),
-    meck:expect(fk_p9, table, fun() -> <<"users">> end),
+    stunt:new(fk_p9, [non_strict]),
+    stunt:expect(fk_p9, table, fun() -> <<"users">> end),
     mock_child(fk_c9, [
         #kura_assoc{name = user, type = belongs_to, schema = fk_p9, foreign_key = user_id}
     ]),
@@ -146,7 +146,7 @@ assoc_target_not_a_schema_aborts_test() ->
         {kura_schema_diff, {assoc_target_not_a_schema, fk_c9, user, fk_p9}},
         kura_schema_diff:build_desired_state([fk_c9])
     ),
-    meck:unload([fk_p9, fk_c9]).
+    stunt:unload([fk_p9, fk_c9]).
 
 assoc_key_not_a_field_aborts_test() ->
     mock_parent(fk_p10),
@@ -157,7 +157,7 @@ assoc_key_not_a_field_aborts_test() ->
         {kura_schema_diff, {assoc_key_not_a_field, fk_c10, user, owner_id}},
         kura_schema_diff:build_desired_state([fk_c10])
     ),
-    meck:unload([fk_p10, fk_c10]).
+    stunt:unload([fk_p10, fk_c10]).
 
 %% A composite foreign key is refused for its own schema only. Aborting the
 %% run made every other table in the application uncheckable for as long as
@@ -171,9 +171,9 @@ composite_assoc_is_scoped_to_its_own_schema_test() ->
             ref = #kura_ref{fields = [tenant_id, user_id], target = fk_p11}
         }
     ]),
-    meck:new(fk_other11, [non_strict]),
-    meck:expect(fk_other11, table, fun() -> ~"widgets" end),
-    meck:expect(fk_other11, fields, fun() ->
+    stunt:new(fk_other11, [non_strict]),
+    stunt:expect(fk_other11, table, fun() -> ~"widgets" end),
+    stunt:expect(fk_other11, fields, fun() ->
         [#kura_field{name = id, type = id, primary_key = true}]
     end),
 
@@ -186,7 +186,7 @@ composite_assoc_is_scoped_to_its_own_schema_test() ->
         [{fk_c11, {composite_assoc_unsupported, fk_c11, user}}],
         kura_schema_diff:unsupported_schemas(State)
     ),
-    meck:unload([fk_p11, fk_c11, fk_other11]).
+    stunt:unload([fk_p11, fk_c11, fk_other11]).
 
 invalid_on_delete_aborts_test() ->
     mock_parent(fk_p12),
@@ -196,7 +196,7 @@ invalid_on_delete_aborts_test() ->
         {kura_schema_diff, {invalid_on_delete, fk_c12, user, cascde}},
         kura_schema_diff:build_desired_state([fk_c12])
     ),
-    meck:unload([fk_p12, fk_c12]).
+    stunt:unload([fk_p12, fk_c12]).
 
 on_delete_on_has_many_aborts_test() ->
     mock_child(fk_c13, [
@@ -212,7 +212,7 @@ on_delete_on_has_many_aborts_test() ->
         {kura_schema_diff, {on_delete_not_owned, fk_c13, comments, has_many}},
         kura_schema_diff:build_desired_state([fk_c13])
     ),
-    meck:unload(fk_c13).
+    stunt:unload(fk_c13).
 
 %% Neither foreign_key nor ref fields: every other malformation is named, so
 %% this one must be too instead of dropping the association on the floor.
@@ -225,19 +225,19 @@ assoc_key_undeclared_aborts_test() ->
         {kura_schema_diff, {assoc_key_undeclared, fk_c14, user}},
         kura_schema_diff:build_desired_state([fk_c14])
     ),
-    meck:unload([fk_p14, fk_c14]).
+    stunt:unload([fk_p14, fk_c14]).
 
 %% A raising associations/0 gave a raw rebar3 stacktrace with no schema name.
 associations_raising_is_named_test() ->
-    meck:new(fk_c15, [non_strict]),
-    meck:expect(fk_c15, table, fun() -> ~"posts" end),
-    meck:expect(fk_c15, fields, fun() -> [#kura_field{name = id, type = id}] end),
-    meck:expect(fk_c15, associations, fun() -> error(badarg) end),
+    stunt:new(fk_c15, [non_strict]),
+    stunt:expect(fk_c15, table, fun() -> ~"posts" end),
+    stunt:expect(fk_c15, fields, fun() -> [#kura_field{name = id, type = id}] end),
+    stunt:expect(fk_c15, associations, fun() -> error(badarg) end),
     ?assertError(
         {kura_schema_diff, {associations_failed, fk_c15, error, badarg}},
         kura_schema_diff:build_desired_state([fk_c15])
     ),
-    meck:unload(fk_c15).
+    stunt:unload(fk_c15).
 
 %%====================================================================
 %% Parent key resolution goes through kura_schema:key/1
@@ -247,23 +247,23 @@ associations_raising_is_named_test() ->
 %% fields ignored the callback and generated REFERENCES "users"("id") against
 %% a parent whose key is not id at all.
 target_key_callback_is_honoured_test() ->
-    meck:new(fk_p16, [non_strict]),
-    meck:expect(fk_p16, table, fun() -> ~"users" end),
-    meck:expect(fk_p16, key, fun() -> [uuid] end),
-    meck:expect(fk_p16, fields, fun() -> [#kura_field{name = uuid, type = uuid}] end),
+    stunt:new(fk_p16, [non_strict]),
+    stunt:expect(fk_p16, table, fun() -> ~"users" end),
+    stunt:expect(fk_p16, key, fun() -> [uuid] end),
+    stunt:expect(fk_p16, fields, fun() -> [#kura_field{name = uuid, type = uuid}] end),
     mock_child(fk_c16, [
         #kura_assoc{name = user, type = belongs_to, schema = fk_p16, foreign_key = user_id}
     ]),
     ?assertEqual({~"users", uuid}, (fk_column(fk_c16))#kura_column.references),
-    meck:unload([fk_p16, fk_c16]).
+    stunt:unload([fk_p16, fk_c16]).
 
 %% [PK | _] silently took the first column of a composite key and emitted a
 %% foreign key pointing at one half of it.
 composite_target_key_is_named_not_truncated_test() ->
-    meck:new(fk_p17, [non_strict]),
-    meck:expect(fk_p17, table, fun() -> ~"memberships" end),
-    meck:expect(fk_p17, key, fun() -> [org_id, user_id] end),
-    meck:expect(fk_p17, fields, fun() ->
+    stunt:new(fk_p17, [non_strict]),
+    stunt:expect(fk_p17, table, fun() -> ~"memberships" end),
+    stunt:expect(fk_p17, key, fun() -> [org_id, user_id] end),
+    stunt:expect(fk_p17, fields, fun() ->
         [
             #kura_field{name = org_id, type = integer},
             #kura_field{name = user_id, type = integer}
@@ -278,14 +278,14 @@ composite_target_key_is_named_not_truncated_test() ->
         kura_schema_diff:unsupported_schemas(State)
     ),
     ?assertNot(maps:is_key(~"posts", maps:get(columns, State))),
-    meck:unload([fk_p17, fk_c17]).
+    stunt:unload([fk_p17, fk_c17]).
 
 %% A parent with no key at all used to default to `id`, generating a
 %% constraint against a column that does not exist.
 target_without_key_is_named_test() ->
-    meck:new(fk_p18, [non_strict]),
-    meck:expect(fk_p18, table, fun() -> ~"users" end),
-    meck:expect(fk_p18, fields, fun() -> [#kura_field{name = name, type = string}] end),
+    stunt:new(fk_p18, [non_strict]),
+    stunt:expect(fk_p18, table, fun() -> ~"users" end),
+    stunt:expect(fk_p18, fields, fun() -> [#kura_field{name = name, type = string}] end),
     mock_child(fk_c18, [
         #kura_assoc{name = user, type = belongs_to, schema = fk_p18, foreign_key = user_id}
     ]),
@@ -293,13 +293,13 @@ target_without_key_is_named_test() ->
         {kura_schema_diff, {assoc_target_no_key, fk_c18, user, fk_p18}},
         kura_schema_diff:build_desired_state([fk_c18])
     ),
-    meck:unload([fk_p18, fk_c18]).
+    stunt:unload([fk_p18, fk_c18]).
 
 %% An explicit ref target_key wins over the parent's own key.
 ref_target_key_is_honoured_test() ->
-    meck:new(fk_p19, [non_strict]),
-    meck:expect(fk_p19, table, fun() -> ~"users" end),
-    meck:expect(fk_p19, fields, fun() ->
+    stunt:new(fk_p19, [non_strict]),
+    stunt:expect(fk_p19, table, fun() -> ~"users" end),
+    stunt:expect(fk_p19, fields, fun() ->
         [
             #kura_field{name = id, type = id, primary_key = true},
             #kura_field{name = slug, type = string}
@@ -313,7 +313,7 @@ ref_target_key_is_honoured_test() ->
         }
     ]),
     ?assertEqual({~"users", slug}, (fk_column(fk_c19))#kura_column.references),
-    meck:unload([fk_p19, fk_c19]).
+    stunt:unload([fk_p19, fk_c19]).
 
 %%====================================================================
 %% format_error/1
@@ -419,14 +419,14 @@ fk_change_settles_after_replay_test() ->
     {Up, _Down} = kura_schema_diff:diff(Db, Desired),
     ?assertNotEqual([], Up),
 
-    meck:new(m20260804000000_fk, [non_strict]),
-    meck:expect(m20260804000000_fk, up, fun() ->
+    stunt:new(m20260804000000_fk, [non_strict]),
+    stunt:expect(m20260804000000_fk, up, fun() ->
         [{create_table, ~"posts", fk_col({~"users", id}, no_action)} | Up]
     end),
     Replayed = kura_schema_diff:build_db_state([m20260804000000_fk]),
 
     ?assertEqual({[], []}, kura_schema_diff:diff(Replayed, Desired)),
-    meck:unload(m20260804000000_fk).
+    stunt:unload(m20260804000000_fk).
 
 fk_drop_settles_after_replay_test() ->
     Db = posts_state(fk_col({~"users", id}, cascade)),
@@ -434,14 +434,14 @@ fk_drop_settles_after_replay_test() ->
     {Up, _Down} = kura_schema_diff:diff(Db, Desired),
     ?assertNotEqual([], Up),
 
-    meck:new(m20260804000001_fk, [non_strict]),
-    meck:expect(m20260804000001_fk, up, fun() ->
+    stunt:new(m20260804000001_fk, [non_strict]),
+    stunt:expect(m20260804000001_fk, up, fun() ->
         [{create_table, ~"posts", fk_col({~"users", id}, cascade)} | Up]
     end),
     Replayed = kura_schema_diff:build_db_state([m20260804000001_fk]),
 
     ?assertEqual({[], []}, kura_schema_diff:diff(Replayed, Desired)),
-    meck:unload(m20260804000001_fk).
+    stunt:unload(m20260804000001_fk).
 
 %% ON UPDATE can only come from a hand-written migration. Regenerating the
 %% constraint from the schema would drop it, so the diff refuses instead.
@@ -465,43 +465,43 @@ fk_on_update_refuses_test() ->
 
 assoc_target_key_0_redefined_in_the_same_vm_is_seen_test() ->
     mock_parent(fk_p_rekey),
-    meck:expect(fk_p_rekey, fields, fun() ->
+    stunt:expect(fk_p_rekey, fields, fun() ->
         [#kura_field{name = id, type = id}, #kura_field{name = uid, type = uuid}]
     end),
-    meck:expect(fk_p_rekey, key, fun() -> [id] end),
+    stunt:expect(fk_p_rekey, key, fun() -> [id] end),
     mock_child(fk_c_rekey, [
         #kura_assoc{name = user, type = belongs_to, schema = fk_p_rekey, foreign_key = user_id}
     ]),
     try
         ?assertEqual({<<"users">>, id}, (fk_column(fk_c_rekey))#kura_column.references),
-        meck:expect(fk_p_rekey, key, fun() -> [uid] end),
+        stunt:expect(fk_p_rekey, key, fun() -> [uid] end),
         ?assertEqual({<<"users">>, uid}, (fk_column(fk_c_rekey))#kura_column.references)
     after
-        meck:unload([fk_p_rekey, fk_c_rekey])
+        stunt:unload([fk_p_rekey, fk_c_rekey])
     end.
 
 %% A join table named before the table it references, both new in one run.
 join_table_is_created_after_the_tables_it_references_test() ->
-    meck:new(ord_post, [non_strict]),
-    meck:expect(ord_post, table, fun() -> ~"posts" end),
-    meck:expect(ord_post, fields, fun() ->
+    stunt:new(ord_post, [non_strict]),
+    stunt:expect(ord_post, table, fun() -> ~"posts" end),
+    stunt:expect(ord_post, fields, fun() ->
         [#kura_field{name = id, type = id, primary_key = true}]
     end),
-    meck:new(ord_tag, [non_strict]),
-    meck:expect(ord_tag, table, fun() -> ~"tags" end),
-    meck:expect(ord_tag, fields, fun() ->
+    stunt:new(ord_tag, [non_strict]),
+    stunt:expect(ord_tag, table, fun() -> ~"tags" end),
+    stunt:expect(ord_tag, fields, fun() ->
         [#kura_field{name = id, type = id, primary_key = true}]
     end),
-    meck:new(ord_post_tag, [non_strict]),
-    meck:expect(ord_post_tag, table, fun() -> ~"post_tags" end),
-    meck:expect(ord_post_tag, key, fun() -> [post_id, tag_id] end),
-    meck:expect(ord_post_tag, fields, fun() ->
+    stunt:new(ord_post_tag, [non_strict]),
+    stunt:expect(ord_post_tag, table, fun() -> ~"post_tags" end),
+    stunt:expect(ord_post_tag, key, fun() -> [post_id, tag_id] end),
+    stunt:expect(ord_post_tag, fields, fun() ->
         [
             #kura_field{name = post_id, type = bigint, nullable = false},
             #kura_field{name = tag_id, type = bigint, nullable = false}
         ]
     end),
-    meck:expect(ord_post_tag, associations, fun() ->
+    stunt:expect(ord_post_tag, associations, fun() ->
         [
             #kura_assoc{name = post, type = belongs_to, schema = ord_post, foreign_key = post_id},
             #kura_assoc{name = tag, type = belongs_to, schema = ord_tag, foreign_key = tag_id}
@@ -517,5 +517,5 @@ join_table_is_created_after_the_tables_it_references_test() ->
             Down
         )
     after
-        meck:unload([ord_post, ord_tag, ord_post_tag])
+        stunt:unload([ord_post, ord_tag, ord_post_tag])
     end.
