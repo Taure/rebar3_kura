@@ -3,6 +3,8 @@
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("kura/include/kura.hrl").
 
+-define(NOW, {{2026, 12, 20}, {12, 0, 0}}).
+
 %%====================================================================
 %% Migration file generation tests
 %%
@@ -479,3 +481,68 @@ report_embedded_warns_for_both_shapes_test() ->
         nomatch,
         string:find(Out, "emb_addr is embedded by emb_post and also declares table \"addresses\"")
     ).
+
+version_is_now_test() ->
+    in_dir(fun(Dir) ->
+        touch(Dir, "m20250101000000_old.erl"),
+        ?assertEqual("20261220120000", rebar3_kura_compile:next_version(Dir, ?NOW))
+    end).
+
+version_after_future_test() ->
+    in_dir(fun(Dir) ->
+        touch(Dir, "m20270101000000_ahead.erl"),
+        touch(Dir, "m20261231235959_also_ahead.erl"),
+        ?assertEqual("20270101000001", rebar3_kura_compile:next_version(Dir, ?NOW))
+    end).
+
+version_steps_past_now_test() ->
+    in_dir(fun(Dir) ->
+        touch(Dir, "m20261231235959_same_second.erl"),
+        ?assertEqual(
+            "20270101000000",
+            rebar3_kura_compile:next_version(Dir, {{2026, 12, 31}, {23, 59, 59}})
+        )
+    end).
+
+version_after_non_date_test() ->
+    in_dir(fun(Dir) ->
+        touch(Dir, "m20261399000000_not_a_date.erl"),
+        touch(Dir, "m20261231000000_real.erl"),
+        Next = rebar3_kura_compile:next_version(Dir, ?NOW),
+        ?assertEqual("20261399000001", Next),
+        ?assert(list_to_integer(Next) > 20261399000000)
+    end).
+
+version_ignores_non_versions_test() ->
+    in_dir(fun(Dir) ->
+        touch(Dir, "m2027_short.erl"),
+        touch(Dir, "m202701010000001_long.erl"),
+        touch(Dir, "migration_helpers.erl"),
+        ?assertEqual("20261220120000", rebar3_kura_compile:next_version(Dir, ?NOW))
+    end).
+
+version_without_dir_test() ->
+    ?assertEqual("20261220120000", rebar3_kura_compile:next_version("/nonexistent/dir", ?NOW)).
+
+generated_sorts_last_test() ->
+    in_dir(fun(Dir) ->
+        touch(Dir, "m29990101000000_far_future.erl"),
+        Up = [{execute, ~"SELECT 1"}],
+        rebar3_kura_compile:generate_migration(Dir, Up, Up, [], none),
+        Files = lists:sort(rebar3_kura_compile:find_migration_files(Dir)),
+        ?assertMatch(
+            "m29990101000001_" ++ _, filename:basename(lists:last(Files))
+        ),
+        ?assertEqual(2, length(Files))
+    end).
+
+in_dir(Fun) ->
+    Dir = make_temp_dir(),
+    try
+        Fun(Dir)
+    after
+        cleanup_dir(Dir)
+    end.
+
+touch(Dir, Name) ->
+    ok = file:write_file(filename:join(Dir, Name), ~"").

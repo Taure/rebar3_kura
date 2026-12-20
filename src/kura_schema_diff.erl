@@ -48,6 +48,22 @@
 -define(DROP_CONSTRAINT_RE,
     <<"(?is)^ALTER\\s+TABLE\\s+", ?IDENT, "\\s+DROP\\s+CONSTRAINT\\s+", ?IDENT, "$">>
 ).
+%% Statements that cannot change a column, a default, a key or an index.
+-define(NEUTRAL_RE, <<
+    "(?is)^(?:"
+    "CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:CONSTRAINT\\s+)?TRIGGER"
+    "|CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:FUNCTION|PROCEDURE)"
+    "|DROP\\s+(?:TRIGGER|FUNCTION|PROCEDURE|POLICY)"
+    "|(?:CREATE|ALTER)\\s+POLICY"
+    "|GRANT|REVOKE|COMMENT\\s+ON"
+    ")\\s"
+>>).
+-define(NEUTRAL_ALTER_TABLE_RE, <<
+    "(?is)^ALTER\\s+TABLE\\s+(?:ONLY\\s+)?",
+    ?IDENT,
+    "\\s+(?:(?:ENABLE|DISABLE)\\s+(?:(?:ALWAYS|REPLICA)\\s+)?TRIGGER\\s+[^\\s,]+"
+    "|(?:ENABLE|DISABLE|FORCE|NO\\s+FORCE)\\s+ROW\\s+LEVEL\\s+SECURITY)$"
+>>).
 
 -doc """
 The name of a column. A field's own name is an atom; a field stored under
@@ -712,6 +728,12 @@ format_error({fk_on_update_not_owned, Table, Col, OnUpdate}) when is_atom(OnUpda
         "write this change as a hand-written migration",
         [Table, Col, string:uppercase(atom_to_list(OnUpdate))]
     );
+format_error({default_not_json, Table, Col}) ->
+    io_lib:format(
+        "table \"~ts\": the default of '~ts' is a map or list that is not JSON, so it "
+        "cannot be written as a jsonb literal",
+        [Table, Col]
+    );
 format_error({fk_not_owned, Table, Col}) ->
     io_lib:format(
         "table \"~s\": the foreign key on '~s' changed, but the existing "
@@ -1310,7 +1332,7 @@ diff_columns(Table, DbCols, DesiredCols, FkMeta) ->
                 end,
             %% Default changes
             {EU3, ED3} =
-                case DbCol#kura_column.default =:= DesCol#kura_column.default of
+                case same_default(DbCol#kura_column.default, DesCol#kura_column.default) of
                     true ->
                         {EU2, ED2};
                     false ->
@@ -1443,7 +1465,12 @@ quote_literal(Bin) ->
 default_sql(Table, ColBin, undefined) ->
     <<(alter_column(Table, ColBin))/binary, " DROP DEFAULT">>;
 default_sql(Table, ColBin, Val) ->
-    ValBin = format_default(Val),
+    ValBin =
+        try
+            format_default(Val)
+        catch
+            error:_ -> error({kura_schema_diff, {default_not_json, Table, ColBin}})
+        end,
     <<(alter_column(Table, ColBin))/binary, " SET DEFAULT ", ValBin/binary>>.
 
 -spec alter_column(binary(), binary()) -> binary().
@@ -1455,7 +1482,39 @@ format_default(false) -> <<"false">>;
 format_default(V) when is_integer(V) -> integer_to_binary(V);
 format_default(V) when is_float(V) -> float_to_binary(V, [{decimals, 10}, compact]);
 format_default(V) when is_binary(V) -> quote_literal(V);
+format_default(V) when is_atom(V) -> quote_literal(atom_to_binary(V));
+format_default(V) when is_map(V); is_list(V) -> jsonb_literal(V);
 format_default(V) -> list_to_binary(io_lib:format("~p", [V])).
+
+%% As kura writes a map or list default in a create_table. json:encode/1
+%% raises on any part of it that is not JSON.
+-spec jsonb_literal(dynamic()) -> binary().
+jsonb_literal(V) ->
+    <<(quote_literal(iolist_to_binary(json:encode(V))))/binary, "::jsonb">>.
+
+%% A jsonb default replayed from SQL comes back with binary keys, so a
+%% schema's map with atom keys is the same default when its JSON is.
+same_default(A, A) ->
+    true;
+same_default(A, B) when (is_map(A) orelse is_list(A)), (is_map(B) orelse is_list(B)) ->
+    case as_json(A) of
+        error -> false;
+        Json -> Json =:= as_json(B)
+    end;
+same_default(A, B) when is_atom(A), not is_boolean(A), is_binary(B) ->
+    atom_to_binary(A) =:= B;
+same_default(A, B) when is_binary(A), is_atom(B), not is_boolean(B) ->
+    atom_to_binary(B) =:= A;
+same_default(_A, _B) ->
+    false.
+
+-spec as_json(dynamic()) -> dynamic().
+as_json(V) ->
+    try
+        json:decode(iolist_to_binary(json:encode(V)))
+    catch
+        error:_ -> error
+    end.
 
 types_equal({enum, _}, {enum, _}) -> true;
 types_equal(A, B) -> A =:= B.
@@ -1702,14 +1761,29 @@ constraint_name(Table, Col, <<>>) -> fk_constraint_name(Table, Col);
 constraint_name(_Table, _Col, Name) -> Name.
 
 %% Only DDL can change what a table looks like; a backfill that names the
-%% table does not.
+%% table does not, and neither does a trigger, a function, a policy, a grant
+%% or a comment on it.
 note_unreplayed(SQL, Stmt, #{columns := Cols} = State) ->
     case
-        is_ddl(Stmt) andalso
+        is_ddl(Stmt) andalso not is_neutral(Stmt) andalso
             lists:any(fun(Table) -> names_table(Stmt, Table) end, maps:keys(Cols))
     of
         true -> State#{unreplayed => maps:get(unreplayed, State, []) ++ [SQL]};
         false -> State
+    end.
+
+%% One statement only, read without its comments: a second one after a
+%% function body could change anything. CASCADE can drop a default or a
+%% constraint that depends on what is dropped; in a body or a string it is
+%% only text.
+is_neutral(Stmt) ->
+    case {rebar3_kura_sql:statements(Stmt), rebar3_kura_sql:code(Stmt)} of
+        {{ok, [One]}, {ok, [Code]}} ->
+            (re:run(One, ?NEUTRAL_RE, [{capture, none}]) =:= match orelse
+                re:run(One, ?NEUTRAL_ALTER_TABLE_RE, [{capture, none}]) =:= match) andalso
+                re:run(Code, ~"\\bCASCADE\\b", [caseless, {capture, none}]) =:= nomatch;
+        _ ->
+            false
     end.
 
 is_ddl(Stmt) ->
@@ -1826,7 +1900,22 @@ parse_default_value(Bin) ->
 parse_literal(Bin) ->
     case re:run(Bin, ~"(?s)^'((?:[^']|'')*)'$", [{capture, all_but_first, binary}]) of
         {match, [Inner]} -> {ok, binary:replace(Inner, ~"''", ~"'", [global])};
-        nomatch -> parse_number(Bin)
+        nomatch -> parse_jsonb(Bin)
+    end.
+
+%% The form format_default/1 writes a map or list in. A scalar cast to jsonb
+%% is an expression, left to the database like any other.
+parse_jsonb(Bin) ->
+    case re:run(Bin, ~"(?is)^'((?:[^']|'')*)'::jsonb$", [{capture, all_but_first, binary}]) of
+        {match, [Inner]} ->
+            try json:decode(binary:replace(Inner, ~"''", ~"'", [global])) of
+                Value when is_map(Value); is_list(Value) -> {ok, Value};
+                _ -> error
+            catch
+                error:_ -> error
+            end;
+        nomatch ->
+            parse_number(Bin)
     end.
 
 %% The forms format_default/1 writes. An exponent is left to the database,

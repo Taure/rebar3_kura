@@ -13,14 +13,17 @@
     report_unreplayed/1,
     report_embedded/1,
     erlfmt_opts/1,
-    format_source/2
+    format_source/2,
+    next_version/1
 ]).
 
 -ifdef(TEST).
--export([derive_description/1]).
+-export([derive_description/1, next_version/2, generate_migration/5]).
 -endif.
 
 -include_lib("kura/include/kura.hrl").
+
+-export_type([fmt_opt/0]).
 
 -type fmt_opt() :: {print_width, pos_integer()} | {pragma, require | insert | delete}.
 
@@ -235,7 +238,7 @@ cleanup(Modules) ->
 %%====================================================================
 
 generate_migration(MigDir, UpOps, DownOps, Extensions, FmtOpts) ->
-    Timestamp = make_timestamp(MigDir),
+    Timestamp = next_version(MigDir),
     Desc = derive_description(UpOps),
     ModName = lists:flatten(io_lib:format("m~s_~s", [Timestamp, Desc])),
     FileName = filename:join(MigDir, ModName ++ ".erl"),
@@ -244,30 +247,45 @@ generate_migration(MigDir, UpOps, DownOps, Extensions, FmtOpts) ->
     ok = file:write_file(FileName, Content),
     rebar_api:info("kura: generated ~s", [FileName]).
 
-make_timestamp(MigDir) ->
-    {{Y, Mo, D}, {H, Mi, S}} = calendar:universal_time(),
-    Ts = lists:flatten(
-        io_lib:format(
-            "~4..0B~2..0B~2..0B~2..0B~2..0B~2..0B",
-            [Y, Mo, D, H, Mi, S]
-        )
-    ),
-    %% Check for collision
-    Pattern = filename:join(MigDir, "m" ++ Ts ++ "_*.erl"),
-    case filelib:wildcard(Pattern) of
-        [] ->
-            Ts;
-        _ ->
-            %% Bump by 1 second
-            Secs = calendar:datetime_to_gregorian_seconds({{Y, Mo, D}, {H, Mi, S}}) + 1,
-            {{Y2, Mo2, D2}, {H2, Mi2, S2}} = calendar:gregorian_seconds_to_datetime(Secs),
-            lists:flatten(
-                io_lib:format(
-                    "~4..0B~2..0B~2..0B~2..0B~2..0B~2..0B",
-                    [Y2, Mo2, D2, H2, Mi2, S2]
-                )
-            )
+-spec next_version(file:filename()) -> string().
+next_version(MigDir) ->
+    next_version(MigDir, calendar:universal_time()).
+
+%% kura_migrator orders migrations by the integer their 14 digits spell, date
+%% or not, so that is the order a new one has to come last in.
+-spec next_version(file:filename(), calendar:datetime()) -> string().
+next_version(MigDir, Now) ->
+    Current = version_integer(Now),
+    Versions = [V || F <- find_migration_files(MigDir), V <- file_version(F)],
+    Next =
+        case lists:max([0 | Versions]) of
+            Latest when Latest < Current -> Current;
+            Latest -> successor(Latest)
+        end,
+    lists:flatten(io_lib:format("~14..0B", [Next])).
+
+-spec file_version(file:filename()) -> [non_neg_integer()].
+file_version(File) ->
+    case re:run(filename:basename(File), ~"^m([0-9]{14})_", [{capture, all_but_first, list}]) of
+        {match, [Digits]} -> [list_to_integer(Digits)];
+        nomatch -> []
     end.
+
+-spec successor(non_neg_integer()) -> non_neg_integer().
+successor(Version) ->
+    Y = Version div 10000000000,
+    [Mo, D, H, Mi, S] = [Version div Unit rem 100 || Unit <- [100000000, 1000000, 10000, 100, 1]],
+    case calendar:valid_date(Y, Mo, D) andalso H < 24 andalso Mi < 60 andalso S < 60 of
+        true ->
+            Secs = calendar:datetime_to_gregorian_seconds({{Y, Mo, D}, {H, Mi, S}}) + 1,
+            version_integer(calendar:gregorian_seconds_to_datetime(Secs));
+        false ->
+            Version + 1
+    end.
+
+-spec version_integer(calendar:datetime()) -> non_neg_integer().
+version_integer({{Y, Mo, D}, {H, Mi, S}}) ->
+    ((((Y * 100 + Mo) * 100 + D) * 100 + H) * 100 + Mi) * 100 + S.
 
 derive_description(Ops) ->
     case described(Ops) of
