@@ -1811,7 +1811,7 @@ replay_default_round_trips_an_escaped_quote_test() ->
     ]),
     ?assertEqual(~"it's", (col(State, ~"t", c))#kura_column.default).
 
-diff_map_and_list_defaults_are_jsonb_literals_test() ->
+jsonb_default_literal_test() ->
     [
         begin
             Db = #{~"t" => [#kura_column{name = c, type = jsonb}]},
@@ -1833,7 +1833,7 @@ diff_map_and_list_defaults_are_jsonb_literals_test() ->
         ]
     ].
 
-replay_jsonb_default_round_trips_test() ->
+jsonb_default_round_trip_test() ->
     [
         begin
             Db = #{~"t" => [#kura_column{name = c, type = jsonb}]},
@@ -1853,7 +1853,28 @@ replay_jsonb_default_round_trips_test() ->
         ]
     ].
 
-replay_jsonb_scalar_is_not_replayed_test() ->
+atom_default_quoted_test() ->
+    Db = #{~"t" => [#kura_column{name = c, type = string}]},
+    Desired = #{~"t" => [#kura_column{name = c, type = string, default = 'it\'s'}]},
+    {[], [], [{execute, Set}], _} = diff_parts(Db, Desired),
+    ?assertEqual(~"ALTER TABLE \"t\" ALTER COLUMN \"c\" SET DEFAULT 'it''s'", Set),
+    State = replay([{create_table, ~"t", [#kura_column{name = c, type = string}]}, {execute, Set}]),
+    ?assertEqual([], kura_schema_diff:unreplayed_executes(State)),
+    ?assertEqual({[], []}, kura_schema_diff:diff(State, Desired)).
+
+non_json_defaults_differ_test() ->
+    Db = #{~"t" => [#kura_column{name = c, type = jsonb, default = #{a => {1}}}]},
+    Desired = #{~"t" => [#kura_column{name = c, type = jsonb, default = #{a => {2}}}]},
+    ?assertError(
+        {kura_schema_diff, {default_not_json, ~"t", ~"c"}}, kura_schema_diff:diff(Db, Desired)
+    ),
+    ?assertEqual(
+        "table \"t\": the default of 'c' is a map or list that is not JSON, so it cannot be "
+        "written as a jsonb literal",
+        lists:flatten(kura_schema_diff:format_error({default_not_json, ~"t", ~"c"}))
+    ).
+
+jsonb_scalar_not_replayed_test() ->
     [
         begin
             SQL = <<"ALTER TABLE t ALTER COLUMN c SET DEFAULT ", Value/binary>>,
@@ -1946,7 +1967,7 @@ unreplayed_executes_name_a_known_table_test() ->
         kura_schema_diff:unreplayed_executes(State)
     ).
 
-unreplayed_executes_skip_statements_that_cannot_change_a_table_test() ->
+neutral_statements_skipped_test() ->
     Neutral = [
         ~"CREATE FUNCTION guard() RETURNS trigger AS $$ BEGIN IF NEW.a < 0 THEN RAISE EXCEPTION 'users; no'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql",
         ~"CREATE OR REPLACE FUNCTION users_count() RETURNS bigint AS 'SELECT count(*) FROM users' LANGUAGE sql",
@@ -1973,7 +1994,20 @@ unreplayed_executes_skip_statements_that_cannot_change_a_table_test() ->
     ),
     ?assertEqual([], kura_schema_diff:unreplayed_executes(State)).
 
-unreplayed_executes_still_name_what_could_change_a_table_test() ->
+body_cascade_test() ->
+    InBody =
+        ~"CREATE FUNCTION f() RETURNS trigger AS $$ BEGIN DROP TABLE users CASCADE; RETURN NEW; END $$ LANGUAGE plpgsql",
+    InComment = ~"COMMENT ON TABLE users IS 'no CASCADE' -- CASCADE\n",
+    Real = ~"DROP FUNCTION guard(users) CASCADE",
+    State = replay([
+        {create_table, ~"users", [#kura_column{name = email, type = string}]},
+        {execute, InBody},
+        {execute, InComment},
+        {execute, Real}
+    ]),
+    ?assertEqual([Real], kura_schema_diff:unreplayed_executes(State)).
+
+risky_statements_reported_test() ->
     Reported = [
         ~"DROP FUNCTION guard(users) CASCADE",
         ~"CREATE TRIGGER guard BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION guard(); ALTER TABLE users DROP COLUMN email",

@@ -728,6 +728,12 @@ format_error({fk_on_update_not_owned, Table, Col, OnUpdate}) when is_atom(OnUpda
         "write this change as a hand-written migration",
         [Table, Col, string:uppercase(atom_to_list(OnUpdate))]
     );
+format_error({default_not_json, Table, Col}) ->
+    io_lib:format(
+        "table \"~ts\": the default of '~ts' is a map or list that is not JSON, so it "
+        "cannot be written as a jsonb literal",
+        [Table, Col]
+    );
 format_error({fk_not_owned, Table, Col}) ->
     io_lib:format(
         "table \"~s\": the foreign key on '~s' changed, but the existing "
@@ -1459,7 +1465,12 @@ quote_literal(Bin) ->
 default_sql(Table, ColBin, undefined) ->
     <<(alter_column(Table, ColBin))/binary, " DROP DEFAULT">>;
 default_sql(Table, ColBin, Val) ->
-    ValBin = format_default(Val),
+    ValBin =
+        try
+            format_default(Val)
+        catch
+            error:_ -> error({kura_schema_diff, {default_not_json, Table, ColBin}})
+        end,
     <<(alter_column(Table, ColBin))/binary, " SET DEFAULT ", ValBin/binary>>.
 
 -spec alter_column(binary(), binary()) -> binary().
@@ -1471,6 +1482,7 @@ format_default(false) -> <<"false">>;
 format_default(V) when is_integer(V) -> integer_to_binary(V);
 format_default(V) when is_float(V) -> float_to_binary(V, [{decimals, 10}, compact]);
 format_default(V) when is_binary(V) -> quote_literal(V);
+format_default(V) when is_atom(V) -> quote_literal(atom_to_binary(V));
 format_default(V) when is_map(V); is_list(V) -> jsonb_literal(V);
 format_default(V) -> list_to_binary(io_lib:format("~p", [V])).
 
@@ -1485,7 +1497,14 @@ jsonb_literal(V) ->
 same_default(A, A) ->
     true;
 same_default(A, B) when (is_map(A) orelse is_list(A)), (is_map(B) orelse is_list(B)) ->
-    as_json(A) =:= as_json(B) andalso as_json(A) =/= error;
+    case as_json(A) of
+        error -> false;
+        Json -> Json =:= as_json(B)
+    end;
+same_default(A, B) when is_atom(A), not is_boolean(A), is_binary(B) ->
+    atom_to_binary(A) =:= B;
+same_default(A, B) when is_binary(A), is_atom(B), not is_boolean(B) ->
+    atom_to_binary(B) =:= A;
 same_default(_A, _B) ->
     false.
 
@@ -1755,13 +1774,14 @@ note_unreplayed(SQL, Stmt, #{columns := Cols} = State) ->
 
 %% One statement only, read without its comments: a second one after a
 %% function body could change anything. CASCADE can drop a default or a
-%% constraint that depends on what is dropped.
+%% constraint that depends on what is dropped; in a body or a string it is
+%% only text.
 is_neutral(Stmt) ->
-    case rebar3_kura_sql:statements(Stmt) of
-        {ok, [One]} ->
+    case {rebar3_kura_sql:statements(Stmt), rebar3_kura_sql:code(Stmt)} of
+        {{ok, [One]}, {ok, [Code]}} ->
             (re:run(One, ?NEUTRAL_RE, [{capture, none}]) =:= match orelse
                 re:run(One, ?NEUTRAL_ALTER_TABLE_RE, [{capture, none}]) =:= match) andalso
-                re:run(unquoted(One), ~"\\bCASCADE\\b", [caseless, {capture, none}]) =:= nomatch;
+                re:run(Code, ~"\\bCASCADE\\b", [caseless, {capture, none}]) =:= nomatch;
         _ ->
             false
     end.
