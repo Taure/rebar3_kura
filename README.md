@@ -354,7 +354,7 @@ with or without a trailing `;`, and with bare or double-quoted identifiers
 - `ALTER TABLE t ALTER [COLUMN] c SET NOT NULL` / `DROP NOT NULL`
 - `ALTER TABLE t ALTER [COLUMN] c SET DEFAULT <literal>` / `DROP DEFAULT`,
   where the literal is a quoted string, a number without an exponent,
-  `true`, `false` or `NULL`
+  `true`, `false`, `NULL`, or a JSON object or array as `'...'::jsonb`
 - `ALTER TABLE t ADD [CONSTRAINT name] FOREIGN KEY (c) REFERENCES p (k)`,
   with optional `ON DELETE` / `ON UPDATE` of `CASCADE`, `RESTRICT`,
   `SET NULL` or `NO ACTION`

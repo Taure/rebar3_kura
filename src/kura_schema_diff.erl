@@ -1326,7 +1326,7 @@ diff_columns(Table, DbCols, DesiredCols, FkMeta) ->
                 end,
             %% Default changes
             {EU3, ED3} =
-                case DbCol#kura_column.default =:= DesCol#kura_column.default of
+                case same_default(DbCol#kura_column.default, DesCol#kura_column.default) of
                     true ->
                         {EU2, ED2};
                     false ->
@@ -1471,7 +1471,31 @@ format_default(false) -> <<"false">>;
 format_default(V) when is_integer(V) -> integer_to_binary(V);
 format_default(V) when is_float(V) -> float_to_binary(V, [{decimals, 10}, compact]);
 format_default(V) when is_binary(V) -> quote_literal(V);
+format_default(V) when is_map(V); is_list(V) -> jsonb_literal(V);
 format_default(V) -> list_to_binary(io_lib:format("~p", [V])).
+
+%% As kura writes a map or list default in a create_table. json:encode/1
+%% raises on any part of it that is not JSON.
+-spec jsonb_literal(dynamic()) -> binary().
+jsonb_literal(V) ->
+    <<(quote_literal(iolist_to_binary(json:encode(V))))/binary, "::jsonb">>.
+
+%% A jsonb default replayed from SQL comes back with binary keys, so a
+%% schema's map with atom keys is the same default when its JSON is.
+same_default(A, A) ->
+    true;
+same_default(A, B) when (is_map(A) orelse is_list(A)), (is_map(B) orelse is_list(B)) ->
+    as_json(A) =:= as_json(B) andalso as_json(A) =/= error;
+same_default(_A, _B) ->
+    false.
+
+-spec as_json(dynamic()) -> dynamic().
+as_json(V) ->
+    try
+        json:decode(iolist_to_binary(json:encode(V)))
+    catch
+        error:_ -> error
+    end.
 
 types_equal({enum, _}, {enum, _}) -> true;
 types_equal(A, B) -> A =:= B.
@@ -1856,7 +1880,22 @@ parse_default_value(Bin) ->
 parse_literal(Bin) ->
     case re:run(Bin, ~"(?s)^'((?:[^']|'')*)'$", [{capture, all_but_first, binary}]) of
         {match, [Inner]} -> {ok, binary:replace(Inner, ~"''", ~"'", [global])};
-        nomatch -> parse_number(Bin)
+        nomatch -> parse_jsonb(Bin)
+    end.
+
+%% The form format_default/1 writes a map or list in. A scalar cast to jsonb
+%% is an expression, left to the database like any other.
+parse_jsonb(Bin) ->
+    case re:run(Bin, ~"(?is)^'((?:[^']|'')*)'::jsonb$", [{capture, all_but_first, binary}]) of
+        {match, [Inner]} ->
+            try json:decode(binary:replace(Inner, ~"''", ~"'", [global])) of
+                Value when is_map(Value); is_list(Value) -> {ok, Value};
+                _ -> error
+            catch
+                error:_ -> error
+            end;
+        nomatch ->
+            parse_number(Bin)
     end.
 
 %% The forms format_default/1 writes. An exponent is left to the database,

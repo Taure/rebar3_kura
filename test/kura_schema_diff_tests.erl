@@ -1811,6 +1811,61 @@ replay_default_round_trips_an_escaped_quote_test() ->
     ]),
     ?assertEqual(~"it's", (col(State, ~"t", c))#kura_column.default).
 
+diff_map_and_list_defaults_are_jsonb_literals_test() ->
+    [
+        begin
+            Db = #{~"t" => [#kura_column{name = c, type = jsonb}]},
+            Desired = #{~"t" => [#kura_column{name = c, type = jsonb, default = Default}]},
+            {[], [], [{execute, Set}], [{execute, Drop}]} = diff_parts(Db, Desired),
+            ?assertEqual(<<"ALTER TABLE \"t\" ALTER COLUMN \"c\" SET DEFAULT ", Sql/binary>>, Set),
+            ?assertEqual(~"ALTER TABLE \"t\" ALTER COLUMN \"c\" DROP DEFAULT", Drop),
+            {[], [], [{execute, Down}], _} = diff_parts(Desired, Db),
+            ?assertEqual(~"ALTER TABLE \"t\" ALTER COLUMN \"c\" DROP DEFAULT", Down),
+            {[], [], _, [{execute, Restore}]} = diff_parts(Desired, Db),
+            ?assertEqual(Set, Restore)
+        end
+     || {Default, Sql} <- [
+            {#{~"wildcard" => true}, ~"'{\"wildcard\":true}'::jsonb"},
+            {#{~"note" => ~"it's"}, ~"'{\"note\":\"it''s\"}'::jsonb"},
+            {[~"a", 1], ~"'[\"a\",1]'::jsonb"},
+            {#{}, ~"'{}'::jsonb"},
+            {[], ~"'[]'::jsonb"}
+        ]
+    ].
+
+replay_jsonb_default_round_trips_test() ->
+    [
+        begin
+            Db = #{~"t" => [#kura_column{name = c, type = jsonb}]},
+            Desired = #{~"t" => [#kura_column{name = c, type = jsonb, default = Default}]},
+            {[], [], [{execute, SetDefault}], _} = diff_parts(Db, Desired),
+            State = replay([
+                {create_table, ~"t", [#kura_column{name = c, type = jsonb}]}, {execute, SetDefault}
+            ]),
+            ?assertEqual([], kura_schema_diff:unreplayed_executes(State)),
+            ?assertEqual({[], []}, kura_schema_diff:diff(State, Desired))
+        end
+     || Default <- [
+            #{~"wildcard" => true},
+            #{wildcard => true, nested => #{~"q" => ~"it's"}},
+            [~"a", 1, null],
+            #{}
+        ]
+    ].
+
+replay_jsonb_scalar_is_not_replayed_test() ->
+    [
+        begin
+            SQL = <<"ALTER TABLE t ALTER COLUMN c SET DEFAULT ", Value/binary>>,
+            State = replay([
+                {create_table, ~"t", [#kura_column{name = c, type = jsonb}]}, {execute, SQL}
+            ]),
+            ?assertEqual(undefined, (col(State, ~"t", c))#kura_column.default),
+            ?assertEqual([SQL], kura_schema_diff:unreplayed_executes(State))
+        end
+     || Value <- [~"'1'::jsonb", ~"'\"x\"'::jsonb", ~"'{bad'::jsonb", ~"'{}'::json"]
+    ].
+
 replay_default_expression_is_not_replayed_test() ->
     [
         begin
