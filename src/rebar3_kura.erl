@@ -1,4 +1,5 @@
 -module(rebar3_kura).
+-moduledoc false.
 
 -export([init/1]).
 

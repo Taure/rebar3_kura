@@ -1,4 +1,10 @@
 -module(rebar3_kura_gen_auth).
+-moduledoc """
+`rebar3 kura gen_auth`, deprecated: use `rebar3 nova gen_auth` from
+rebar3_nova, which targets nova_auth 0.3. It still generates the Kura
+schemas, migration and accounts context module for email and password
+authentication.
+""".
 
 -export([init/1, do/1, format_error/1]).
 

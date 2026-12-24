@@ -49,6 +49,13 @@ Returns `{error, {unterminated, What, Line}}` when a quote or a block
 comment opened on `Line` is never closed, and
 `{error, {unsupported_body, Line}}` for a statement starting on `Line`
 that would be cut inside its body.
+
+```erlang
+1> rebar3_kura_sql:statements(~"CREATE TABLE a (x int); INSERT INTO a VALUES (1);").
+{ok,[<<"CREATE TABLE a (x int)">>,<<"INSERT INTO a VALUES (1)">>]}
+2> rebar3_kura_sql:statements(~"SELECT 'open").
+{error,{unterminated,string,1}}
+```
 """.
 -spec statements(binary()) -> {ok, [binary()]} | {error, error()}.
 statements(Sql) ->
@@ -67,6 +74,11 @@ The statements as `statements/1` returns them, with the text inside each
 string, quoted identifier and dollar-quoted body taken out and its quotes
 left: `'a; b'` reads `''` and `$$ ... $$` reads `$$$$`. What remains is the
 statement's own code, to search for a keyword.
+
+```erlang
+1> rebar3_kura_sql:code(~"SELECT 'a; b' FROM t").
+{ok,[<<"SELECT '' FROM t">>]}
+```
 """.
 -spec code(binary()) -> {ok, [binary()]} | {error, error()}.
 code(Sql) ->

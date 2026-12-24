@@ -1,4 +1,9 @@
 -module(rebar3_kura_setup).
+-moduledoc """
+`rebar3 kura setup`: checks that kura is a dependency, writes a repo module
+(`APPNAME_repo.erl`, or `--name`), creates `src/migrations/`, checks the
+provider hook and prints the remaining manual steps.
+""".
 
 -export([init/1, do/1, format_error/1]).
 -export([render_repo/2]).
@@ -11,6 +16,7 @@
 -define(NAMESPACE, kura).
 -define(DEPS, [{default, app_discovery}]).
 
+-doc false.
 init(State) ->
     Provider = providers:create([
         {name, ?PROVIDER},
@@ -29,6 +35,7 @@ init(State) ->
     ]),
     {ok, rebar_state:add_provider(State, Provider)}.
 
+-doc false.
 do(State) ->
     {Args, _} = rebar_state:command_parsed_args(State),
     App =
@@ -68,6 +75,7 @@ do(State) ->
 
     {ok, State}.
 
+-doc false.
 format_error(Reason) ->
     io_lib:format("~p", [Reason]).
 
@@ -221,6 +229,7 @@ print_next_steps(AppName, ModName) ->
 %% Repo rendering
 %%====================================================================
 
+-doc false.
 render_repo(ModName, AppName) ->
     io_lib:format(
         "-module(~s).~n"

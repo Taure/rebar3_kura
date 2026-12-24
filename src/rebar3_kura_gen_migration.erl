@@ -54,6 +54,7 @@ for it on every run. No statement makes the diff generate anything.
 -define(DEPS, [{default, app_discovery}]).
 -define(MAX_NAME, 200).
 
+-doc "Why a file could not be read or written.".
 -type file_reason() :: file:posix() | badarg | terminated | system_limit.
 -type reason() ::
     missing_name

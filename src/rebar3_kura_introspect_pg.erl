@@ -49,7 +49,16 @@ constraints_query() ->
     "WHERE tc.table_schema = 'public' "
     "  AND tc.constraint_type IN ('PRIMARY KEY', 'FOREIGN KEY')".
 
--doc "Return `true` if `Name` is a safe lowercase Erlang/kura identifier.".
+-doc """
+Return `true` if `Name` is a safe lowercase Erlang/kura identifier.
+
+```erlang
+1> rebar3_kura_introspect_pg:valid_ident(~"user_tokens").
+true
+2> rebar3_kura_introspect_pg:valid_ident(~"UserTokens").
+false
+```
+""".
 -spec valid_ident(binary()) -> boolean().
 valid_ident(Name) when is_binary(Name) ->
     byte_size(Name) =< 63 andalso
