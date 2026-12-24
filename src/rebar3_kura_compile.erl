@@ -1,4 +1,9 @@
 -module(rebar3_kura_compile).
+-moduledoc """
+`rebar3 kura compile`, which runs as a pre-compile hook: diffs the
+`kura_schema` modules against the migration history and writes a migration
+to `src/migrations/` when they differ. The other commands share its helpers.
+""".
 
 -export([init/1, do/1, format_error/1]).
 -export([
@@ -25,12 +30,14 @@
 
 -export_type([fmt_opt/0]).
 
+-doc "An erlfmt option taken from the project's `{erlfmt, [...]}` config: `print_width` or the pragma setting.".
 -type fmt_opt() :: {print_width, pos_integer()} | {pragma, require | insert | delete}.
 
 -define(PROVIDER, compile).
 -define(NAMESPACE, kura).
 -define(DEPS, [{default, app_discovery}]).
 
+-doc false.
 init(State) ->
     Provider = providers:create([
         {name, ?PROVIDER},
@@ -46,6 +53,7 @@ init(State) ->
     ]),
     {ok, rebar_state:add_provider(State, Provider)}.
 
+-doc false.
 do(State) ->
     Apps =
         case rebar_state:current_app(State) of
@@ -57,6 +65,7 @@ do(State) ->
     lists:foreach(fun(AppInfo) -> process_app(AppInfo, FmtOpts) end, Apps),
     {ok, State}.
 
+-doc false.
 format_error(Reason) ->
     io_lib:format("~p", [Reason]).
 
@@ -69,6 +78,7 @@ format_error(Reason) ->
 %% the host. Resolving its target table means loading that module, which
 %% means every dep's and sibling app's ebin has to be on the code path
 %% before the diff runs.
+-doc false.
 ensure_code_path(State) ->
     Apps = rebar_state:all_deps(State) ++ rebar_state:project_apps(State),
     lists:foreach(fun(App) -> add_ebin(rebar_app_info:ebin_dir(App)) end, Apps),
@@ -83,6 +93,7 @@ add_ebin(Dir) ->
             ok
     end.
 
+-doc false.
 ensure_kura_on_path(State) ->
     case code:lib_dir(kura) of
         {error, bad_name} ->
@@ -145,6 +156,7 @@ report_unsupported([{_Mod, Reason} | Rest]) ->
 
 %% Replay cannot see what these did, so any drift on the tables they name
 %% may be false. Said on every run for the same reason as above.
+-doc false.
 -spec report_unreplayed([binary()]) -> ok.
 report_unreplayed(Statements) ->
     _ = [
@@ -159,6 +171,7 @@ report_unreplayed(Statements) ->
 
 %% kura's guides once told embedded schemas to declare the behaviour, and
 %% such a module is still found by find_schema_files/2.
+-doc false.
 -spec report_embedded([kura_schema_diff:embedded()]) -> ok.
 report_embedded(Embedded) ->
     _ = [report_embedded_one(E) || E <- Embedded],
@@ -177,6 +190,7 @@ report_embedded_one({Mod, Parent, {table, Table}}) ->
         [Mod, Parent, Table]
     ).
 
+-doc false.
 find_schema_files(SrcDir, MigDir) ->
     AllErl = filelib:wildcard(filename:join([SrcDir, "**", "*.erl"])),
     [
@@ -190,6 +204,7 @@ is_schema_file(File) ->
     {ok, Bin} = file:read_file(File),
     re:run(Bin, "-behaviou?r\\(kura_schema\\)") =/= nomatch.
 
+-doc false.
 find_migration_files(MigDir) ->
     case filelib:is_dir(MigDir) of
         true ->
@@ -198,6 +213,7 @@ find_migration_files(MigDir) ->
             []
     end.
 
+-doc false.
 compile_opts(AppInfo) ->
     AppDir = rebar_app_info:dir(AppInfo),
     [
@@ -207,6 +223,7 @@ compile_opts(AppInfo) ->
         {i, filename:join(AppDir, "src")}
     ].
 
+-doc false.
 compile_all(SchemaFiles, MigFiles, Opts) ->
     SchemaMods = [compile_and_load(F, Opts) || F <- SchemaFiles],
     MigMods = [compile_and_load(F, Opts) || F <- lists:sort(MigFiles)],
@@ -224,6 +241,7 @@ compile_and_load(File, Opts) ->
             rebar_api:abort("Failed to compile ~s: ~p", [File, Errors])
     end.
 
+-doc false.
 cleanup(Modules) ->
     lists:foreach(
         fun(Mod) ->
@@ -247,6 +265,7 @@ generate_migration(MigDir, UpOps, DownOps, Extensions, FmtOpts) ->
     ok = file:write_file(FileName, Content),
     rebar_api:info("kura: generated ~s", [FileName]).
 
+-doc false.
 -spec next_version(file:filename()) -> string().
 next_version(MigDir) ->
     next_version(MigDir, calendar:universal_time()).
@@ -338,6 +357,7 @@ is_execute_op(_) -> false.
 %% is on the code path. rebar3 does not always load a plugin's modules up
 %% front, so being configured is the test, not being loaded. Without it the
 %% source is written as rendered.
+-doc false.
 -spec erlfmt_opts(term()) -> none | [fmt_opt()].
 erlfmt_opts(State) ->
     case erlfmt_plugin(State) andalso code:ensure_loaded(erlfmt) =:= {module, erlfmt} of
@@ -367,6 +387,7 @@ pragma(insert_pragma) -> [insert];
 pragma(delete_pragma) -> [delete];
 pragma(_) -> [].
 
+-doc false.
 -spec format_source(iodata(), none | [fmt_opt()]) -> binary().
 format_source(Source, none) ->
     iolist_to_binary(Source);
@@ -389,6 +410,7 @@ utf8_or(Chars, Fallback) ->
         _ -> Fallback
     end.
 
+-doc false.
 render_migration(ModName, UpOps, DownOps, Extensions) ->
     io_lib:format(
         "-module(~s).~n"

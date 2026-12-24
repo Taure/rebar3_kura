@@ -32,6 +32,7 @@ the same list `kura_migrator` honours at apply time.
 -define(NAMESPACE, kura).
 -define(DEPS, [{default, app_discovery}]).
 
+-doc false.
 init(State) ->
     Provider = providers:create([
         {name, ?PROVIDER},
@@ -52,6 +53,7 @@ init(State) ->
     ]),
     {ok, rebar_state:add_provider(State, Provider)}.
 
+-doc false.
 do(State) ->
     Apps =
         case rebar_state:current_app(State) of
@@ -82,6 +84,7 @@ outcome([], _Warn) -> clean;
 outcome(_Findings, true) -> warn;
 outcome(_Findings, false) -> fail.
 
+-doc false.
 format_error(unsafe_migrations) ->
     "unsafe migration operations detected - make each one backwards-compatible "
     "with the currently deployed code, or mark it safe via the migration's "

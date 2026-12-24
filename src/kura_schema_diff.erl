@@ -1,4 +1,9 @@
 -module(kura_schema_diff).
+-moduledoc """
+Diffs the state a migration history builds against the state the schema
+modules describe, giving the operations of the migration between them.
+`rebar3 kura compile` and `rebar3 kura check` run it.
+""".
 
 -include_lib("kura/include/kura.hrl").
 
@@ -71,10 +76,15 @@ another name (`column = ~"..."`) names its column by that binary, and no atom
 is made of it. Two names are the same column when their text is the same.
 """.
 -type name() :: atom() | binary().
+-doc "Columns by table name.".
 -type col_state() :: #{binary() => [#kura_column{}]}.
+-doc "An index: its columns and its options.".
 -type index_entry() :: {[name()], map()}.
+-doc "Indexes by table name.".
 -type index_state() :: #{binary() => [index_entry()]}.
+-doc "A foreign key, by table and column.".
 -type fk_key() :: {binary(), name()}.
+-doc "The tables, columns, indexes and keys replayed from migrations by `build_db_state/1`, or described by schemas in `build_desired_state/1`.".
 -type db_state() :: #{
     columns => col_state(),
     indexes => index_state(),
@@ -87,8 +97,11 @@ is made of it. Two names are the same column when their text is the same.
     unreplayed => [binary()],
     extensions => #{binary() => true}
 }.
+-doc "A schema another embeds, the first schema that does, and what the generator did with it (see `embedded_schemas/1`).".
 -type embedded() :: {module(), module(), skipped | {table, binary()}}.
+-doc "A table constraint of `create_table/4`: a primary key, a unique key or a check.".
 -type constraint() :: {primary_key, [name()]} | {unique, [name()]} | {check, binary()}.
+-doc "A migration operation, as a migration's `up/0` and `down/0` return.".
 -type operation() ::
     {create_table, binary(), [#kura_column{}]}
     | {create_table, binary(), [#kura_column{}], [constraint()]}
@@ -98,6 +111,7 @@ is made of it. Two names are the same column when their text is the same.
     | {create_index, binary(), binary(), [name()], [atom() | {atom(), term()}]}
     | {drop_index, binary()}
     | {execute, binary()}.
+-doc "A change to one column in an `alter_table` operation.".
 -type alter_op() ::
     {add_column, #kura_column{}}
     | {drop_column, name()}
@@ -106,7 +120,10 @@ is made of it. Two names are the same column when their text is the same.
 
 -export_type([db_state/0, operation/0, alter_op/0, embedded/0, name/0, constraint/0]).
 
-%% Replay migrations to build current DB state
+-doc """
+Replays the `up/0` operations of migration modules, in module name order, to
+build the state the database is in once they have all run.
+""".
 -spec build_db_state([module()]) -> db_state().
 build_db_state(MigModules) ->
     Sorted = lists:sort(
@@ -132,9 +149,17 @@ build_db_state(MigModules) ->
         Sorted
     ).
 
-%% Convert schema modules to desired state (columns + indexes). A module
-%% another schema embeds and that has no table of its own, either no table/0
-%% or the ~"_embedded" placeholder older kura guides gave embeds, gets none.
+-doc """
+The state schema modules describe: their tables, columns, indexes and keys.
+A module another schema embeds and that has no table of its own, either no
+`table/0` or the `~"_embedded"` placeholder older kura guides gave embeds,
+gets none.
+
+```erlang
+1> kura_schema_diff:build_desired_state([]).
+#{columns => #{},embedded => [],indexes => #{},keys => #{},unsupported => []}
+```
+""".
 -spec build_desired_state([module()]) -> db_state().
 build_desired_state(SchemaModules) ->
     Embedded = embed_targets(SchemaModules),
@@ -383,7 +408,15 @@ extract_indexes(Mod) ->
             end
     end.
 
-%% Diff DB state against desired state, returning {UpOps, DownOps}
+-doc """
+Diffs a replayed state against a desired one, returning the operations of
+the migration's `up/0` and `down/0`. Both are empty when nothing changed.
+
+```erlang
+1> kura_schema_diff:diff(#{}, #{}).
+{[],[]}
+```
+""".
 -spec diff(db_state() | col_state(), db_state() | col_state()) -> {[operation()], [operation()]}.
 diff(Replayed, DesiredState) ->
     DesiredCols = maps:get(columns, ensure_structured(DesiredState), #{}),
@@ -521,7 +554,10 @@ refs(Table, Tables, Cols) ->
         lists:member(Ref, Tables)
     ]).
 
-%% Convert a kura_field to a kura_column (skipping virtual fields)
+-doc """
+The column a schema field is stored in, named by the field's `column` when
+it has one and by the field's name otherwise.
+""".
 -spec field_to_column(#kura_field{}) -> #kura_column{}.
 field_to_column(#kura_field{
     name = N, type = T, column = Col, nullable = Null, default = Def, primary_key = PK
@@ -679,6 +715,15 @@ ensure_schema_module(Mod, Name, Target) ->
             error({kura_schema_diff, {assoc_target_not_a_schema, Mod, Name, Target}})
     end.
 
+-doc """
+Explains the `Reason` of a `{kura_schema_diff, Reason}` error, or of a schema
+`unsupported_schemas/1` lists.
+
+```erlang
+1> lists:flatten(kura_schema_diff:format_error({assoc_target_undeclared, blog_post, author})).
+"blog_post: association 'author' declares neither schema nor ref target, so its foreign key cannot be generated"
+```
+""".
 -spec format_error(term()) -> iolist().
 format_error({assoc_target_undeclared, Mod, Name}) ->
     io_lib:format(

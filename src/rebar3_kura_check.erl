@@ -30,6 +30,7 @@ landmine.
 -define(NAMESPACE, kura).
 -define(DEPS, [{default, app_discovery}]).
 
+-doc false.
 init(State) ->
     Provider = providers:create([
         {name, ?PROVIDER},
@@ -48,6 +49,7 @@ init(State) ->
     ]),
     {ok, rebar_state:add_provider(State, Provider)}.
 
+-doc false.
 do(State) ->
     Apps =
         case rebar_state:current_app(State) of
@@ -64,6 +66,7 @@ do(State) ->
             {error, format_error(schema_drift)}
     end.
 
+-doc false.
 format_error(schema_drift) ->
     "schema drift detected — run `rebar3 kura compile` to generate the "
     "missing migration, then commit the result";
